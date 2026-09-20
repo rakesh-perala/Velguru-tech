@@ -1,0 +1,30 @@
+# Secrets and credentials
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# SSH
+.ssh/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor / IDE
+.vscode/
+.idea/
+
+# Linux temporary files
+*.swp
+*.swo
+*~
+
+# Logs generated during local practice
+*.log
+
+# Python cache (for future Bash/Python labs)
+__pycache__/
+*.pyc
