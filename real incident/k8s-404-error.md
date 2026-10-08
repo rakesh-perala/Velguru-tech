@@ -2217,3 +2217,688 @@ That's real DevOps troubleshooting, bro — not just memorizing YAML. 💪🔥
 
 Next time you see an Ingress 404, you'll immediately know how to isolate the layer instead of guessing.
 
+=============================================================================================
+
+# 🚨 Kubernetes Ingress 404 — Quick Troubleshooting Golden Rule
+
+Whenever you see:
+
+```text
+HTTP 404 Not Found
+```
+
+**Don't panic and don't immediately change the YAML.** 😄
+
+A `404` does **not automatically mean that Ingress is broken**.
+
+The request may have successfully passed through Ingress and Service but failed at the backend application because the application does not understand the requested URL path.
+
+---
+
+# 🔍 Follow This Troubleshooting Flow
+
+```text
+                         HTTP 404
+                            |
+                            v
+                    Check Ingress
+                            |
+                            v
+                  Check IngressClass
+                            |
+                            v
+                  Check Controller
+                            |
+                            v
+                     Check Service
+                            |
+                            v
+                    Check Endpoints
+                            |
+                            v
+              Test Service Directly
+                            |
+                            v
+                 Check Pod/Application
+                            |
+                            v
+                 Check Actual URL Path
+                            |
+                            v
+                    Fix + Validate
+```
+
+---
+
+# 🧪 Step-by-Step 404 Investigation
+
+## 1. Check Ingress
+
+```bash
+kubectl get ingress -n <namespace>
+```
+
+Then:
+
+```bash
+kubectl describe ingress <ingress-name> -n <namespace>
+```
+
+Verify:
+
+```text
+Ingress exists
+IngressClass is correct
+Path is correct
+Backend Service is correct
+Backend port is correct
+```
+
+---
+
+# 2. Check IngressClass
+
+```bash
+kubectl get ingressclass
+```
+
+Verify that the expected class exists.
+
+Example:
+
+```text
+nginx
+```
+
+Check details:
+
+```bash
+kubectl describe ingressclass nginx
+```
+
+---
+
+# 3. Check NGINX Ingress Controller
+
+```bash
+kubectl get pods
+```
+
+Find the NGINX Ingress Controller Pod.
+
+Then:
+
+```bash
+kubectl logs <nginx-controller-pod>
+```
+
+For recent logs:
+
+```bash
+kubectl logs <nginx-controller-pod> --tail=100
+```
+
+Look for:
+
+```text
+404
+upstream
+backend
+service
+rewrite
+```
+
+---
+
+# 4. Check Kubernetes Service
+
+```bash
+kubectl get svc -n <namespace>
+```
+
+Verify:
+
+```text
+Service exists
+Service name is correct
+Service port is correct
+Service type is correct
+```
+
+Example:
+
+```text
+user-service
+product-service
+```
+
+---
+
+# 5. Check Endpoints
+
+This is a very important step.
+
+```bash
+kubectl get endpoints -n <namespace>
+```
+
+Or:
+
+```bash
+kubectl get endpointslice -n <namespace>
+```
+
+You should see Pod IPs.
+
+Example:
+
+```text
+user-service
+    |
+    +---- 172.31.x.x:80
+    |
+    +---- 172.31.x.x:80
+```
+
+If there are no endpoints:
+
+```text
+Service
+   |
+   X
+   |
+No healthy matching Pods
+```
+
+Then investigate:
+
+```bash
+kubectl get pods -n <namespace>
+```
+
+and:
+
+```bash
+kubectl describe svc <service-name> -n <namespace>
+```
+
+---
+
+# 6. Test the Service Directly
+
+Never troubleshoot Ingress only from the outside.
+
+Create a temporary curl Pod:
+
+```bash
+kubectl run curl-test \
+  --rm -it \
+  --image=curlimages/curl \
+  -- sh
+```
+
+Then test the Service:
+
+```bash
+curl -i http://<service-name>.<namespace>.svc.cluster.local/
+```
+
+Example:
+
+```bash
+curl -i http://user-service.ingress-demo.svc.cluster.local/
+```
+
+If this returns:
+
+```text
+HTTP/1.1 200 OK
+```
+
+then the Service and backend connectivity are working.
+
+---
+
+# 7. Test the Actual Application Path
+
+This is where we found our real problem.
+
+Test `/`:
+
+```bash
+curl -i http://user-service.ingress-demo.svc.cluster.local/
+```
+
+Result:
+
+```text
+HTTP/1.1 200 OK
+```
+
+Then test:
+
+```bash
+curl -i http://user-service.ingress-demo.svc.cluster.local/user
+```
+
+Result:
+
+```text
+HTTP/1.1 404 Not Found
+```
+
+This tells us:
+
+```text
+/       → 200 OK
+/user   → 404
+```
+
+Therefore:
+
+```text
+Service = Working
+Pod     = Working
+Network = Working
+Application = Working
+
+BUT
+
+Application does not support /user
+```
+
+---
+
+# 8. Check Pod/Application
+
+Check Pods:
+
+```bash
+kubectl get pods -n <namespace> -o wide
+```
+
+Check logs:
+
+```bash
+kubectl logs <pod-name> -n <namespace>
+```
+
+If necessary, enter the Pod:
+
+```bash
+kubectl exec -it <pod-name> -n <namespace> -- sh
+```
+
+Then investigate:
+
+```text
+Application configuration
+Application context path
+Web server configuration
+Available URL paths
+Nginx configuration
+Spring Boot context-path
+```
+
+---
+
+# 9. Check the Actual URL Path
+
+This is one of the most important questions:
+
+> **What URL path does the backend application actually expect?**
+
+Example:
+
+Ingress exposes:
+
+```text
+/user
+```
+
+but backend expects:
+
+```text
+/
+```
+
+Then:
+
+```text
+/user → 404
+```
+
+because the backend receives:
+
+```text
+/user
+```
+
+instead of:
+
+```text
+/
+```
+
+---
+
+# 🔥 Our Real Incident
+
+We had:
+
+```text
+Client
+   |
+   | GET /user
+   v
+AWS LoadBalancer
+   |
+   v
+NGINX Ingress
+   |
+   | /user
+   v
+user-service
+   |
+   v
+User Application
+   |
+   X
+   |
+  404
+```
+
+We initially had:
+
+```yaml
+path: /user
+```
+
+So NGINX forwarded:
+
+```text
+/user
+```
+
+to the backend.
+
+But our backend application only served:
+
+```text
+/
+```
+
+Therefore:
+
+```text
+/user → 404
+```
+
+---
+
+# 🔧 The Fix
+
+We added NGINX rewrite configuration:
+
+```yaml
+annotations:
+  nginx.ingress.kubernetes.io/use-regex: "true"
+  nginx.ingress.kubernetes.io/rewrite-target: /$2
+```
+
+And changed the path:
+
+```yaml
+- path: /user(/|$)(.*)
+```
+
+Now the request flow is:
+
+```text
+Client
+   |
+   | /user
+   v
+NGINX Ingress
+   |
+   | Rewrite /user → /
+   v
+user-service
+   |
+   | /
+   v
+User Application
+   |
+   v
+200 OK ✅
+```
+
+For Product:
+
+```text
+/product
+    |
+    v
+NGINX Ingress
+    |
+    | Rewrite /product → /
+    v
+product-service
+    |
+    v
+200 OK ✅
+```
+
+---
+
+# 🧠 The Most Important Lesson
+
+Remember:
+
+```text
+Ingress routing
+       ≠
+Application routing
+```
+
+Ingress can successfully route:
+
+```text
+/user → user-service
+```
+
+but the backend can still return:
+
+```text
+404
+```
+
+because the backend may only understand:
+
+```text
+/
+```
+
+Therefore:
+
+> **A successful Ingress route does not automatically mean that the backend URL is valid.**
+
+---
+
+# 🏆 Golden 404 Troubleshooting Rule
+
+Whenever you see:
+
+```text
+HTTP 404
+```
+
+**Do not immediately change YAML.**
+
+First trace:
+
+```text
+                         404
+                          |
+                          v
+                  ┌───────────────┐
+                  │    Ingress    │
+                  └───────┬───────┘
+                          |
+                          v
+                  ┌───────────────┐
+                  │ IngressClass  │
+                  └───────┬───────┘
+                          |
+                          v
+                  ┌───────────────┐
+                  │   Controller  │
+                  └───────┬───────┘
+                          |
+                          v
+                  ┌───────────────┐
+                  │    Service    │
+                  └───────┬───────┘
+                          |
+                          v
+                  ┌───────────────┐
+                  │   Endpoints   │
+                  └───────┬───────┘
+                          |
+                          v
+                  ┌───────────────┐
+                  │ Service Test  │
+                  └───────┬───────┘
+                          |
+                          v
+                  ┌───────────────┐
+                  │ Pod/Application│
+                  └───────┬───────┘
+                          |
+                          v
+                  ┌───────────────┐
+                  │ Actual Path   │
+                  └───────┬───────┘
+                          |
+                          v
+                    Fix + Validate
+```
+
+---
+
+# 💼 Interview Answer
+
+If an interviewer asks:
+
+> **"You received 404 from Kubernetes Ingress. How would you troubleshoot it?"**
+
+Answer:
+
+> "I would not immediately assume that the Ingress is broken. I would trace the request layer by layer. First I would check the Ingress and IngressClass, then the NGINX Ingress Controller logs, Service, Endpoints and Pods. After that I would test the backend Service directly from inside the cluster. If the Service works for `/` but returns 404 for the Ingress path such as `/user`, I would verify the application's expected context path and check whether an NGINX rewrite is required. Then I would apply the fix and validate both the backend directly and the external Ingress endpoint."
+
+---
+
+# 🚀 Production Mindset
+
+This is the mindset we should follow in real enterprise environments:
+
+```text
+Break
+  ↓
+Observe
+  ↓
+Collect Evidence
+  ↓
+Isolate Layer
+  ↓
+Find Root Cause
+  ↓
+Fix
+  ↓
+Validate
+  ↓
+Document RCA
+  ↓
+Prevent Recurrence
+```
+
+**Don't guess.**
+
+**Don't randomly change YAML.**
+
+**Trace the request.**
+
+---
+
+# ⭐ Our Real Incident — One-Line RCA
+
+> **Ingress was working. Service was working. Pods were working. The backend application path was wrong.**
+
+The fix was:
+
+```text
+/user
+   ↓
+NGINX rewrite
+   ↓
+/
+   ↓
+user-service
+   ↓
+200 OK
+```
+
+And:
+
+```text
+/product
+   ↓
+NGINX rewrite
+   ↓
+/
+   ↓
+product-service
+   ↓
+200 OK
+```
+
+---
+
+# 🔥 DevOps Learning Pattern
+
+This is the pattern we should follow for every production issue:
+
+```text
+BREAK
+  ↓
+INVESTIGATE
+  ↓
+UNDERSTAND
+  ↓
+FIX
+  ↓
+VALIDATE
+  ↓
+DOCUMENT
+  ↓
+REMEMBER
+```
+
+This is how we move from:
+
+```text
+Command Executor
+```
+
+to:
+
+```text
+DevOps Engineer
+```
+
+and eventually:
+
+```text
+Senior / Lead DevOps Engineer
+```
+
