@@ -2176,3 +2176,44 @@ Ingress → Service → Endpoint → Pod → Application Path
 ```
 
 That is the complete enterprise troubleshooting approach.
+
+=================================
+
+We actually traced the request end-to-end and proved where the 404 was coming from.
+
+The key lesson to remember:
+
+404
+ ↓
+Don't immediately blame Ingress
+ ↓
+Ingress
+ ↓
+Service
+ ↓
+Endpoints
+ ↓
+Pod
+ ↓
+Application
+ ↓
+Actual URL/path
+
+And your final fix:
+
+/user
+   ↓
+NGINX Ingress
+   ↓
+rewrite → /
+   ↓
+user-service
+   ↓
+200 OK ✅
+
+Same for Product.
+
+That's real DevOps troubleshooting, bro — not just memorizing YAML. 💪🔥
+
+Next time you see an Ingress 404, you'll immediately know how to isolate the layer instead of guessing.
+
