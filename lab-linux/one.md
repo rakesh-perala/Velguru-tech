@@ -2879,3 +2879,911 @@ Validation   → ls / stat / id / find / file
 ```
 
 **Training status:** README structure completed. Practical labs, real command output, troubleshooting evidence, and RCA will be captured during actual execution.
+================================================================
+
+
+# Linux Practical Guide: Soft Links, Hard Links, TAR, GZIP & GUNZIP
+
+## 1. Introduction
+
+In Linux system administration and DevOps, we frequently work with file links, archiving, compression, and backup operations.
+
+In this practical session, we will learn:
+
+1. Soft Link (Symbolic Link)
+2. Hard Link
+3. Difference between Soft Link and Hard Link
+4. TAR command
+5. GZIP command
+6. GUNZIP command
+7. TAR + GZIP combined operations
+8. Real-time DevOps backup scenario
+9. Troubleshooting
+10. Interview Questions
+
+---
+
+# 2. Soft Link (Symbolic Link)
+
+## What is a Soft Link?
+
+A soft link is similar to a shortcut in Windows.
+
+It points to the location or pathname of another file or directory.
+
+If we delete the original file, the soft link becomes broken.
+
+### Real-Time Scenario
+
+Suppose an application configuration file is located at:
+
+`/opt/application/config/app.conf`
+
+Instead of copying the file, we can create a soft link to access it from another location.
+
+## Practical Demonstration
+
+### Step 1: Create a demo directory
+
+```bash
+mkdir -p ~/linux-demo
+cd ~/linux-demo
+```
+
+### Step 2: Create an original file
+
+```bash
+echo "Welcome to Linux Soft Link Demo" > original.txt
+```
+
+Check the file:
+
+```bash
+cat original.txt
+```
+
+Expected output:
+
+```text
+Welcome to Linux Soft Link Demo
+```
+
+### Step 3: Create a soft link
+
+Syntax:
+
+```bash
+ln -s source_file link_name
+```
+
+Example:
+
+```bash
+ln -s original.txt softlink.txt
+```
+
+### Step 4: Verify the soft link
+
+```bash
+ls -l
+```
+
+Expected output:
+
+```text
+original.txt
+softlink.txt -> original.txt
+```
+
+The arrow indicates that `softlink.txt` points to `original.txt`.
+
+Check the content:
+
+```bash
+cat softlink.txt
+```
+
+Output:
+
+```text
+Welcome to Linux Soft Link Demo
+```
+
+### Step 5: Delete the original file
+
+```bash
+rm original.txt
+```
+
+Now check the soft link:
+
+```bash
+cat softlink.txt
+```
+
+Expected output:
+
+```text
+No such file or directory
+```
+
+### Explanation
+
+The soft link points to the original file's pathname.
+
+When the original file is deleted, the link cannot find its target.
+
+This is called a **Dangling Symbolic Link**.
+
+---
+
+# 3. Hard Link in Linux
+
+## What is a Hard Link?
+
+A hard link is another filename that points to the same inode as the original file.
+
+Both filenames access the same underlying file data.
+
+Even if we delete the original filename, the hard link continues working.
+
+### Important Concepts
+
+- Inode: Stores file metadata and points to file data blocks.
+- Filename: A directory entry that maps a filename to an inode.
+- Link Count: Number of hard links pointing to an inode.
+
+## Practical Demonstration
+
+### Step 1: Create a file
+
+```bash
+cd ~/linux-demo
+
+echo "Welcome to Hard Link Demo" > hard-original.txt
+```
+
+### Step 2: Create a hard link
+
+Syntax:
+
+```bash
+ln source_file link_name
+```
+
+Example:
+
+```bash
+ln hard-original.txt hardlink.txt
+```
+
+### Step 3: Verify inode numbers
+
+```bash
+ls -li
+```
+
+Example output:
+
+```text
+123456 -rw-r--r-- 2 ubuntu ubuntu 25 hard-original.txt
+123456 -rw-r--r-- 2 ubuntu ubuntu 25 hardlink.txt
+```
+
+Note:
+
+- Both files have the same inode number.
+- Link count is 2.
+- Both filenames refer to the same underlying file.
+
+Your inode number and file details will be different.
+
+### Step 4: Modify the file through the hard link
+
+```bash
+echo "New content added" >> hardlink.txt
+```
+
+Check the original file:
+
+```bash
+cat hard-original.txt
+```
+
+Expected output:
+
+```text
+Welcome to Hard Link Demo
+New content added
+```
+
+The original file also displays the new content because both filenames refer to the same inode.
+
+### Step 5: Delete the original filename
+
+```bash
+rm hard-original.txt
+```
+
+Check the hard link:
+
+```bash
+cat hardlink.txt
+```
+
+Expected output:
+
+```text
+Welcome to Hard Link Demo
+New content added
+```
+
+The hard link still works.
+
+### Why?
+
+Deleting the original filename removes only one directory entry and decreases the inode's link count.
+
+The actual file data remains accessible as long as another hard link exists.
+
+---
+
+# 4. Difference Between Soft Link and Hard Link
+
+| Feature | Soft Link | Hard Link |
+|---|---|---|
+| Command | `ln -s` | `ln` |
+| Inode | Different inode | Same inode |
+| Original deleted | Link breaks | Link works |
+| Directories | Supported | Normally not allowed |
+| Cross-filesystem | Supported | Not supported |
+| Link count | Does not increase target's link count | Increases inode link count |
+| Reference | Pathname | Same inode |
+| Broken link | Possible | Not in the same way |
+
+### Interview Question
+
+**Why does a hard link work even after deleting the original file?**
+
+Answer:
+
+A hard link and the original filename point to the same inode. When we delete the original filename, only one directory entry is removed. The data remains available through the other hard link.
+
+---
+
+# 5. TAR Command in Linux
+
+## What is TAR?
+
+TAR stands for Tape Archive.
+
+It is used to combine multiple files and directories into a single archive file.
+
+TAR does not compress files by default.
+
+### Real-Time DevOps Scenario
+
+Before deploying an application, we want to take a backup of its configuration files and deployment scripts.
+
+We can use TAR to combine these files into one archive.
+
+## Practical Demonstration
+
+### Step 1: Create demo files
+
+```bash
+mkdir -p ~/linux-demo/backup
+
+cd ~/linux-demo/backup
+```
+
+Create three files:
+
+```bash
+echo "Application Configuration" > app.conf
+
+echo "Database Configuration" > db.conf
+
+echo "Deployment Script" > deploy.sh
+```
+
+Verify:
+
+```bash
+ls -l
+```
+
+### Step 2: Create a TAR archive
+
+Syntax:
+
+```bash
+tar -cvf archive.tar file1 file2 directory
+```
+
+Example:
+
+```bash
+tar -cvf backup.tar app.conf db.conf deploy.sh
+```
+
+Explanation:
+
+- `c` = Create archive
+- `v` = Verbose output
+- `f` = Specify archive filename
+
+### Step 3: List archive contents
+
+```bash
+tar -tvf backup.tar
+```
+
+This command displays the files inside the archive without extracting them.
+
+### Step 4: Extract the TAR archive
+
+Create an extraction directory:
+
+```bash
+mkdir extracted
+```
+
+Extract the archive:
+
+```bash
+tar -xvf backup.tar -C extracted/
+```
+
+Explanation:
+
+- `x` = Extract archive
+- `v` = Verbose output
+- `f` = Archive filename
+- `-C` = Extract into a specified directory
+
+Verify:
+
+```bash
+ls -l extracted/
+```
+
+### Step 5: Create a TAR archive of an entire directory
+
+```bash
+tar -cvf complete-backup.tar backup/
+```
+
+This creates an archive containing the complete backup directory.
+
+---
+
+# 6. GZIP Command in Linux
+
+## What is GZIP?
+
+GZIP is used to compress files and reduce their storage size.
+
+The compressed file usually has the `.gz` extension.
+
+### Real-Time Scenario
+
+Suppose we have a large application log file.
+
+Instead of keeping the log file in its original size, we can compress it using GZIP.
+
+## Practical Demonstration
+
+### Step 1: Create a large demo file
+
+```bash
+cd ~/linux-demo
+
+yes "Linux DevOps Training" | head -n 10000 > largefile.txt
+```
+
+### Step 2: Check file size
+
+```bash
+ls -lh largefile.txt
+```
+
+### Step 3: Compress the file
+
+```bash
+gzip largefile.txt
+```
+
+Verify:
+
+```bash
+ls -lh
+```
+
+The original file is replaced with:
+
+```text
+largefile.txt.gz
+```
+
+Important:
+
+By default, GZIP removes the original uncompressed file after successful compression.
+
+### Step 4: Compress without deleting the original
+
+```bash
+gzip -k largefile.txt
+```
+
+The `-k` option keeps the original file.
+
+### Step 5: Check both files
+
+```bash
+ls -lh largefile.txt*
+```
+
+Now you can see:
+
+```text
+largefile.txt
+largefile.txt.gz
+```
+
+---
+
+# 7. GUNZIP Command in Linux
+
+## What is GUNZIP?
+
+GUNZIP is used to decompress files that were compressed using GZIP.
+
+It converts `.gz` files back into their original uncompressed form.
+
+## Practical Demonstration
+
+### Step 1: Decompress the file
+
+```bash
+gunzip largefile.txt.gz
+```
+
+### Step 2: Verify
+
+```bash
+ls -lh
+```
+
+Expected file:
+
+```text
+largefile.txt
+```
+
+### Alternative command
+
+You can also use:
+
+```bash
+gzip -d largefile.txt.gz
+```
+
+Both commands decompress the GZIP file.
+
+---
+
+# 8. TAR + GZIP Combined Operations
+
+In real-time production environments, we commonly combine TAR and GZIP to create compressed backups.
+
+For example, suppose we want to back up an application's configuration directory.
+
+## Practical Demonstration
+
+### Step 1: Create a compressed TAR archive
+
+Syntax:
+
+```bash
+tar -czvf archive.tar.gz directory/
+```
+
+Example:
+
+```bash
+cd ~/linux-demo
+
+tar -czvf application-backup.tar.gz backup/
+```
+
+Explanation:
+
+- `c` = Create archive
+- `z` = Compress using GZIP
+- `v` = Verbose output
+- `f` = Archive filename
+
+### Step 2: Check archive size
+
+```bash
+ls -lh application-backup.tar.gz
+```
+
+### Step 3: List archive contents
+
+```bash
+tar -tzvf application-backup.tar.gz
+```
+
+This displays the contents without extracting the archive.
+
+### Step 4: Extract the compressed archive
+
+Create a restore directory:
+
+```bash
+mkdir restore
+```
+
+Extract:
+
+```bash
+tar -xzvf application-backup.tar.gz -C restore/
+```
+
+Explanation:
+
+- `x` = Extract
+- `z` = Decompress using GZIP
+- `v` = Verbose output
+- `f` = Archive filename
+
+### Step 5: Verify restored files
+
+```bash
+ls -l restore/backup/
+```
+
+The original files should now be available.
+
+---
+
+# 9. Real-Time DevOps Scenario: Application Backup
+
+## Scenario
+
+You are working as a DevOps Engineer.
+
+Your application configuration directory is:
+
+```text
+/opt/application/
+```
+
+It contains:
+
+```text
+application/
+├── config/
+│   ├── app.conf
+│   ├── db.conf
+│   └── nginx.conf
+├── scripts/
+│   ├── deploy.sh
+│   └── restart.sh
+└── logs/
+    └── application.log
+```
+
+Your team asks you to take a compressed backup before deployment.
+
+### Step 1: Create a backup directory
+
+```bash
+mkdir -p /backup
+```
+
+### Step 2: Create a compressed backup
+
+```bash
+tar -czvf /backup/application-backup.tar.gz /opt/application/
+```
+
+### Step 3: Verify the backup
+
+```bash
+ls -lh /backup/
+```
+
+### Step 4: List the archive contents
+
+```bash
+tar -tzvf /backup/application-backup.tar.gz
+```
+
+### Step 5: Restore the backup
+
+```bash
+mkdir -p /restore
+```
+
+```bash
+tar -xzvf /backup/application-backup.tar.gz -C /restore/
+```
+
+### Step 6: Validate restored files
+
+```bash
+ls -R /restore/
+```
+
+Important production considerations:
+
+- Store backups on a separate disk or remote storage.
+- Use AWS S3 or another backup destination for off-server copies.
+- Protect sensitive configuration files.
+- Maintain backup retention policies.
+- Test restoration regularly.
+- Do not assume that creating a backup means the backup is recoverable.
+
+---
+
+# 10. Important Linux Commands Cheat Sheet
+
+| Requirement | Command |
+|---|---|
+| Create soft link | `ln -s file link` |
+| Create hard link | `ln file link` |
+| Check inode | `ls -li` |
+| Check link count | `stat filename` |
+| Create TAR | `tar -cvf backup.tar dir/` |
+| Extract TAR | `tar -xvf backup.tar` |
+| List TAR | `tar -tvf backup.tar` |
+| Compress file | `gzip file` |
+| Keep original during compression | `gzip -k file` |
+| Decompress file | `gunzip file.gz` |
+| Decompress using GZIP | `gzip -d file.gz` |
+| Create compressed TAR | `tar -czvf backup.tar.gz dir/` |
+| Extract compressed TAR | `tar -xzvf backup.tar.gz` |
+| List compressed TAR | `tar -tzvf backup.tar.gz` |
+| Check file size | `du -sh file` |
+| Check archive size | `ls -lh archive.tar.gz` |
+
+---
+
+# 11. Troubleshooting Scenarios
+
+## Scenario 1: Soft link is broken
+
+Problem:
+
+```bash
+cat softlink.txt
+```
+
+Output:
+
+```text
+No such file or directory
+```
+
+Check:
+
+```bash
+ls -l softlink.txt
+```
+
+Possible reason:
+
+The original file was deleted or moved.
+
+Solution:
+
+Recreate the original file at the target path or create a new soft link pointing to the correct location.
+
+## Scenario 2: Hard link creation fails
+
+Problem:
+
+```bash
+ln /mnt/disk1/file.txt /mnt/disk2/link.txt
+```
+
+Possible output:
+
+```text
+Invalid cross-device link
+```
+
+Reason:
+
+Hard links cannot cross filesystem boundaries.
+
+Solution:
+
+Use a soft link instead:
+
+```bash
+ln -s /mnt/disk1/file.txt /mnt/disk2/link.txt
+```
+
+## Scenario 3: TAR extraction fails
+
+Problem:
+
+```bash
+tar -xzvf backup.tar.gz
+```
+
+Possible reasons:
+
+- Archive file is corrupted.
+- Incorrect filename.
+- Insufficient permissions.
+- Disk space is unavailable.
+
+Check archive integrity:
+
+```bash
+gzip -t backup.tar.gz
+```
+
+List archive contents:
+
+```bash
+tar -tzvf backup.tar.gz
+```
+
+## Scenario 4: GZIP file cannot be decompressed
+
+Problem:
+
+```bash
+gunzip backup.gz
+```
+
+Check file type:
+
+```bash
+file backup.gz
+```
+
+Check compression integrity:
+
+```bash
+gzip -t backup.gz
+```
+
+If the file is corrupted, restore it from a valid backup if available.
+
+---
+
+# 12. Practical Lab Assignment
+
+Perform the following tasks independently in Ubuntu Linux.
+
+1. Create a directory named `linux-practice`.
+2. Create three files: `app.txt`, `db.txt`, and `server.txt`.
+3. Create a soft link for `app.txt`.
+4. Create a hard link for `db.txt`.
+5. Compare inode numbers using `ls -li`.
+6. Delete `app.txt` and test the soft link.
+7. Delete `db.txt` and test the hard link.
+8. Create an archive named `server-backup.tar`.
+9. Extract the TAR archive into another directory.
+10. Compress `server.txt` using GZIP.
+11. Restore `server.txt` using GUNZIP.
+12. Create `server-backup.tar.gz` using TAR and GZIP together.
+13. Extract the compressed archive into a restore directory.
+14. Verify all restored files.
+
+---
+
+# 13. Senior DevOps Interview Questions and Answers
+
+### Q1. What is a soft link in Linux?
+
+A soft link is a shortcut that points to the pathname of another file or directory.
+
+### Q2. What is a hard link?
+
+A hard link is another filename pointing to the same inode as the original file.
+
+### Q3. What is an inode?
+
+An inode is a filesystem data structure that stores file metadata and references to the file's data blocks.
+
+### Q4. Why does a soft link break when the original file is deleted?
+
+Because the soft link references the original file's pathname. When that target disappears, the link becomes dangling.
+
+### Q5. Why does a hard link work after deleting the original file?
+
+Because the hard link references the same inode. The data remains accessible while another hard link exists.
+
+### Q6. Can we create hard links across different filesystems?
+
+No. Hard links cannot reference an inode on another filesystem.
+
+### Q7. Can we create soft links for directories?
+
+Yes. Soft links can point to files as well as directories.
+
+### Q8. What is the difference between TAR and GZIP?
+
+TAR combines multiple files and directories into one archive. GZIP compresses files to reduce their storage size.
+
+### Q9. Does TAR compress files by default?
+
+No. TAR only archives files by default. We use the `z` option to enable GZIP compression.
+
+### Q10. What is the difference between `.tar`, `.gz`, and `.tar.gz`?
+
+- `.tar` = Archive containing files and directories.
+- `.gz` = GZIP-compressed file.
+- `.tar.gz` = TAR archive compressed using GZIP.
+
+### Q11. How do you extract a `.tar.gz` file?
+
+```bash
+tar -xzvf backup.tar.gz
+```
+
+### Q12. How do you check archive contents without extracting?
+
+```bash
+tar -tzvf backup.tar.gz
+```
+
+### Q13. How do you check inode numbers?
+
+```bash
+ls -li
+```
+
+### Q14. How do you check the size of a directory?
+
+```bash
+du -sh directory/
+```
+
+### Q15. How do you verify a GZIP file?
+
+```bash
+gzip -t filename.gz
+```
+
+---
+
+# 14. Final Revision
+
+Remember these important concepts:
+
+| Command | Purpose |
+|---|---|
+| `ln -s` | Create a soft link |
+| `ln` | Create a hard link |
+| `ls -li` | Check inode numbers |
+| `stat` | Check file metadata and link count |
+| `tar` | Archive files and directories |
+| `gzip` | Compress files |
+| `gunzip` | Decompress GZIP files |
+
+## Important Interview Points
+
+1. Soft links point to pathnames.
+2. Hard links point to the same inode.
+3. Deleting the original filename does not necessarily delete the underlying data.
+4. TAR is an archiving utility.
+5. GZIP is a compression utility.
+6. GUNZIP decompresses GZIP files.
+7. `tar -czvf` creates a GZIP-compressed TAR archive.
+8. `tar -xzvf` extracts a GZIP-compressed TAR archive.
+
+**Conclusion:**
+
+These commands are essential for Linux System Administration, DevOps Engineers, Cloud Engineers, and Production Support Engineers.
+
+Practice every command in Ubuntu or WSL to gain confidence in real-time Linux administration and senior DevOps interviews.
+
