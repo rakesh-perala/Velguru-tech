@@ -737,3 +737,366 @@ Follow this troubleshooting approach in every practical session:
 **Theory → Intentional Failure → Troubleshooting → Logs and Events → Root Cause Analysis → Fix → Validation → Interview Questions**
 
 This is how we practice real-world Kubernetes troubleshooting as DevOps Engineers.
+======================================
+
+
+# Lab 3: Kubernetes ImagePullBackOff – Missing imagePullSecrets
+
+## 1. Lab Objective
+
+In this lab, we will troubleshoot a Kubernetes `ImagePullBackOff` error caused by a missing `imagePullSecrets` configuration.
+
+We already have a Docker Hub private repository and a Kubernetes Secret named `regcred`.
+
+However, the Pod does not reference that Secret.
+
+**Our objective:** Understand why the Pod cannot pull a private Docker image and fix the issue using `imagePullSecrets`.
+
+## 2. Architecture / Workflow
+
+```text
+                 Docker Hub
+              Private Repository
+                     |
+                     | Authentication required
+                     |
+              Kubernetes Pod
+                     |
+                     | No imagePullSecrets
+                     |
+                  FAILURE
+                     |
+              ImagePullBackOff
+                     |
+              Add imagePullSecrets
+                     |
+                regcred Secret
+                     |
+              Authentication
+                     |
+              Image Pulled
+                     |
+                Pod Running
+```
+
+## 3. Prerequisites
+
+- Kubernetes cluster (Minikube)
+- kubectl configured
+- Docker Hub account
+- Private Docker Hub repository
+- Kubernetes Docker registry Secret
+
+Our Docker image:
+
+```text
+dockerperala/private-nginx:1.0
+```
+
+Our Kubernetes Secret:
+
+```text
+regcred
+```
+
+## 4. Verify Existing Secret
+
+First, check whether the Docker registry Secret exists.
+
+```bash
+kubectl get secrets
+```
+
+Expected output:
+
+```text
+NAME             TYPE                             DATA
+payment-secret   Opaque                           1
+regcred          kubernetes.io/dockerconfigjson   1
+```
+
+### Explanation
+
+- `regcred` is our Docker Hub authentication Secret.
+- `kubernetes.io/dockerconfigjson` is the Secret type used for Docker registry authentication.
+- The Secret contains Docker registry credentials.
+
+**Important:** Creating a Secret does not automatically attach it to a Pod.
+
+## 5. Create a Pod Without imagePullSecrets
+
+Create the YAML file:
+
+```bash
+vi missing-secret-pod.yaml
+```
+
+Add the following configuration:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: missing-secret-demo
+spec:
+  containers:
+    - name: nginx
+      image: dockerperala/private-nginx:1.0
+      imagePullPolicy: Always
+```
+
+Save the file.
+
+Apply the configuration:
+
+```bash
+kubectl apply -f missing-secret-pod.yaml
+```
+
+Check the Pod:
+
+```bash
+kubectl get pods
+```
+
+Expected status:
+
+```text
+NAME                  READY   STATUS
+missing-secret-demo  0/1     ImagePullBackOff
+```
+
+Depending on retry timing, you may initially see `ErrImagePull`.
+
+## 6. Troubleshoot the Error
+
+Check the Pod details:
+
+```bash
+kubectl describe pod missing-secret-demo
+```
+
+Go to the Events section.
+
+Possible error messages:
+
+```text
+Failed to pull image
+pull access denied
+insufficient_scope: authorization failed
+ErrImagePull
+ImagePullBackOff
+```
+
+### Why did this happen?
+
+Our Docker Hub repository is private.
+
+The Pod is trying to download the image without authentication because we did not configure `imagePullSecrets`.
+
+Although the `regcred` Secret exists, Kubernetes does not automatically use it.
+
+Therefore, the image pull fails.
+
+## 7. Fix: Configure imagePullSecrets
+
+Edit the YAML file:
+
+```bash
+vi missing-secret-pod.yaml
+```
+
+Replace the complete configuration with:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: missing-secret-demo
+spec:
+  containers:
+    - name: nginx
+      image: dockerperala/private-nginx:1.0
+      imagePullPolicy: Always
+
+  imagePullSecrets:
+    - name: regcred
+```
+
+### Important YAML Explanation
+
+```yaml
+imagePullSecrets:
+  - name: regcred
+```
+
+- `imagePullSecrets` tells Kubernetes which registry Secret to use.
+- `regcred` is the name of our existing Secret.
+- The Secret must exist in the same namespace as the Pod.
+- Here, both are in the `default` namespace.
+
+Validate the YAML:
+
+```bash
+kubectl apply --dry-run=client -f missing-secret-pod.yaml
+```
+
+## 8. Important: Why Must We Delete and Recreate the Pod?
+
+If you try to apply the updated YAML directly to the existing Pod, Kubernetes may return:
+
+```text
+Forbidden: pod updates may not change fields
+```
+
+### Reason
+
+Most Pod specification fields are immutable after Pod creation.
+
+Adding `imagePullSecrets` to an existing Pod is not allowed.
+
+Therefore, delete and recreate the Pod.
+
+```bash
+kubectl delete pod missing-secret-demo
+```
+
+Create the Pod again:
+
+```bash
+kubectl apply -f missing-secret-pod.yaml
+```
+
+Watch the Pod:
+
+```bash
+kubectl get pods -w
+```
+
+Expected output:
+
+```text
+NAME                  READY   STATUS
+missing-secret-demo  1/1     Running
+```
+
+**Success!** Kubernetes authenticated with Docker Hub using the `regcred` Secret and successfully pulled the private image.
+
+## 9. Final Verification
+
+Check the Pod details:
+
+```bash
+kubectl describe pod missing-secret-demo
+```
+
+Look for:
+
+```text
+Image Pull Secrets:  regcred
+```
+
+Check the Events section:
+
+```text
+Successfully pulled image
+Created container nginx
+Started container nginx
+```
+
+Check the final Pod status:
+
+```bash
+kubectl get pods
+```
+
+Expected:
+
+```text
+missing-secret-demo   1/1   Running
+```
+
+## 10. Troubleshooting Summary
+
+| Problem | Reason | Solution |
+|---|---|---|
+| ErrImagePull | Private image authentication failed | Configure registry authentication |
+| ImagePullBackOff | Kubernetes cannot pull the image | Check Pod events and credentials |
+| Secret exists but pull fails | Pod does not reference Secret | Add `imagePullSecrets` |
+| Secret not found | Secret name or namespace is incorrect | Verify Secret name and namespace |
+| Forbidden Pod update | Attempted to change immutable Pod field | Delete and recreate the Pod |
+| Unauthorized | Invalid credentials or insufficient permissions | Verify Docker Hub username and access token |
+
+## 11. Important Kubernetes Concepts
+
+### What is imagePullSecrets?
+
+`imagePullSecrets` is a Pod specification field used to provide registry authentication credentials when Kubernetes pulls a private container image.
+
+### Does creating a Secret automatically attach it to a Pod?
+
+No. The Secret must be referenced through `imagePullSecrets`, unless another configured mechanism provides the credentials.
+
+### Can we add imagePullSecrets to an existing Pod?
+
+No. In this lab, we deleted and recreated the Pod because this field cannot be added through an ordinary Pod update.
+
+### Where should the Secret exist?
+
+The Secret must be available in the same namespace as the Pod.
+
+## 12. Interview Questions and Answers
+
+**Q1. What is ImagePullBackOff?**
+
+ImagePullBackOff is a Kubernetes Pod status indicating that Kubernetes failed to pull a container image and is waiting before retrying.
+
+**Q2. Why do we use imagePullSecrets?**
+
+We use imagePullSecrets to authenticate Kubernetes with private container registries such as Docker Hub, Amazon ECR, and other registries.
+
+**Q3. What is the purpose of regcred?**
+
+`regcred` is a Kubernetes Docker registry Secret containing authentication information required to access a private image repository.
+
+**Q4. If a Secret exists in Kubernetes, will every Pod automatically use it?**
+
+No. A Pod must reference the Secret using `imagePullSecrets`, unless another authentication mechanism is configured.
+
+**Q5. Can we use the same Secret for multiple Pods?**
+
+Yes. Multiple Pods in the same namespace can reference the same registry Secret.
+
+**Q6. Can a Pod use a Secret from another namespace?**
+
+No. Kubernetes Secrets are namespace-scoped. The Secret must exist in the same namespace as the Pod.
+
+**Q7. Why did we delete and recreate the Pod?**
+
+Because Kubernetes does not allow us to add `imagePullSecrets` through an ordinary update to an existing Pod specification.
+
+**Q8. What is the difference between ErrImagePull and ImagePullBackOff?**
+
+- `ErrImagePull`: Kubernetes encountered an image pull failure.
+- `ImagePullBackOff`: Kubernetes is retrying the failed image pull with increasing delays.
+
+## 13. Lab Conclusion
+
+In this lab, we successfully reproduced and fixed an ImagePullBackOff issue caused by missing `imagePullSecrets`.
+
+We learned:
+
+1. How to create and verify a Docker registry Secret.
+2. Why a private image cannot be pulled without authentication.
+3. Why an existing Secret is not automatically used by every Pod.
+4. How to configure `imagePullSecrets`.
+5. Why we need to recreate a Pod after changing immutable fields.
+6. How to validate the fix using `kubectl describe` and `kubectl get pods`.
+
+**Final Result:**
+
+```text
+missing-secret-demo   1/1   Running
+```
+
+**Lab 3 Completed Successfully!**
