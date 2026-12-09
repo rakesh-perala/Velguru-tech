@@ -1011,3 +1011,304 @@ kubectl version --client
 10. DaemonSets.
 
 **Trainer's Note:** Always demonstrate the YAML file, apply command, verification command, describe command, logs, and deletion/recovery scenario. Encourage students to understand why each field is required instead of memorizing YAML syntax.
+
+========================================================================
+
+# KUBERNETES PRACTICAL TEACHING NOTES – ADVANCED BASICS (2026)
+
+**Trainer:** Rakesh  
+**Platform:** Ubuntu / WSL / Minikube  
+**Tools:** Docker, kubectl, Minikube  
+**Level:** Beginner to Intermediate  
+**Purpose:** Kubernetes Practical Classroom Demonstration
+
+---
+
+# TOPICS COVERED
+
+1. Kubernetes Services – ClusterIP, NodePort, LoadBalancer
+2. ConfigMaps
+3. Secrets
+4. Liveness and Readiness Probes
+5. Init Containers
+6. Resource Requests and Limits
+7. Namespaces
+8. Persistent Volumes and Persistent Volume Claims
+9. StatefulSets
+10. DaemonSets
+
+---
+
+# 1. KUBERNETES SERVICES
+
+## 1.1 EXAMPLE OF CLUSTERIP SERVICE
+
+**Concept:** ClusterIP is the default Kubernetes Service type. It exposes an application internally within the Kubernetes cluster.
+
+### STEP 1: CREATE DEPLOYMENT
+
+**File: nginx-deployment.yaml**
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: nginx-deployment
+
+spec:
+  replicas: 2
+
+  selector:
+    matchLabels:
+      app: nginx
+
+  template:
+    metadata:
+      labels:
+        app: nginx
+
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27
+          ports:
+            - containerPort: 80
+```
+
+Apply:
+
+```bash
+kubectl apply -f nginx-deployment.yaml
+```
+
+Verify:
+
+```bash
+kubectl get deployments
+kubectl get pods
+```
+
+### STEP 2: CREATE CLUSTERIP SERVICE
+
+**File: clusterip-service.yaml**
+
+```yaml
+apiVersion: v1
+kind: Service
+
+metadata:
+  name: nginx-clusterip
+
+spec:
+  type: ClusterIP
+
+  selector:
+    app: nginx
+
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+      protocol: TCP
+```
+
+Apply:
+
+```bash
+kubectl apply -f clusterip-service.yaml
+```
+
+Verify:
+
+```bash
+kubectl get services
+kubectl describe service nginx-clusterip
+kubectl get endpointslices
+```
+
+Test application from inside the cluster:
+
+```bash
+kubectl run test-client --image=curlimages/curl:latest -it --rm --restart=Never -- curl http://nginx-clusterip
+```
+
+**Explanation:**
+
+- type: ClusterIP – Internal communication.
+- selector – Selects matching Pods using labels.
+- port – Service port.
+- targetPort – Container application port.
+
+**Real-time example:** Backend microservices communicating with each other inside Kubernetes.
+
+---
+
+## 1.2 EXAMPLE OF NODEPORT SERVICE
+
+**Concept:** NodePort exposes an application through a port on the Kubernetes nodes.
+
+**File: nodeport-service.yaml**
+
+```yaml
+apiVersion: v1
+kind: Service
+
+metadata:
+  name: nginx-nodeport
+
+spec:
+  type: NodePort
+
+  selector:
+    app: nginx
+
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+      nodePort: 30080
+      protocol: TCP
+```
+
+Apply:
+
+```bash
+kubectl apply -f nodeport-service.yaml
+```
+
+Verify:
+
+```bash
+kubectl get services
+kubectl describe service nginx-nodeport
+```
+
+Get Minikube IP:
+
+```bash
+minikube ip
+```
+
+Access application:
+
+```bash
+curl http://$(minikube ip):30080
+```
+
+Alternative:
+
+```bash
+minikube service nginx-nodeport
+```
+
+**Explanation:**
+
+- port: 80 – Service port.
+- targetPort: 80 – Container port.
+- nodePort: 30080 – Node access port.
+- Default NodePort range: 30000–32767.
+
+**Real-time example:** Accessing applications using node IP and port.
+
+---
+
+## 1.3 EXAMPLE OF LOADBALANCER SERVICE
+
+**Concept:** LoadBalancer exposes an application through an external load balancer provided by a cloud provider.
+
+**File: loadbalancer-service.yaml**
+
+```yaml
+apiVersion: v1
+kind: Service
+
+metadata:
+  name: nginx-loadbalancer
+
+spec:
+  type: LoadBalancer
+
+  selector:
+    app: nginx
+
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+      protocol: TCP
+```
+
+Apply:
+
+```bash
+kubectl apply -f loadbalancer-service.yaml
+```
+
+Verify:
+
+```bash
+kubectl get services
+kubectl describe service nginx-loadbalancer
+```
+
+### MINIKUBE LOADBALANCER DEMO
+
+Open another terminal:
+
+```bash
+minikube tunnel
+```
+
+Keep the terminal running.
+
+In the original terminal:
+
+```bash
+kubectl get services
+```
+
+Access the external IP:
+
+```bash
+curl http://<EXTERNAL-IP>
+```
+
+**Explanation:**
+
+- LoadBalancer requests an external load balancer.
+- AWS, Azure and GCP support cloud load balancer integrations.
+- Minikube tunnel provides local LoadBalancer access for demonstration.
+- On AWS EKS, the AWS Load Balancer Controller is commonly used for ALB-based Ingress.
+
+### DIFFERENCE BETWEEN SERVICES
+
+| Service | Purpose |
+|---|---|
+| ClusterIP | Internal communication |
+| NodePort | Access using node IP and port |
+| LoadBalancer | External load balancer |
+
+---
+
+# 2. CONFIGMAPS
+
+## 2.1 EXAMPLE OF CONFIGMAP
+
+**Concept:** ConfigMap stores non-sensitive application configuration separately from the application image.
+
+### STEP 1: CREATE CONFIGMAP
+
+**File: configmap.yaml**
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+
+metadata:
+  name: app-config
+
+data:
+  APP_NAME: "DevOpsFactory"
+  APP_ENV: "development"
+  APP
