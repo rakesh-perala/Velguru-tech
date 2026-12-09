@@ -10437,3 +10437,3462 @@ After completing this training, students should understand:
 8. Backup and Disaster Recovery.
 
 **END OF KUBERNETES PERSISTENT STORAGE TRAINING NOTES.**
+=================================
+# Kubernetes Persistent Volumes (PV), Persistent Volume Claims (PVC), EBS and Liveness Probes
+
+## 1. Persistent Volume (PV)
+
+### What is a Persistent Volume?
+
+A Persistent Volume (PV) is a storage resource in a Kubernetes cluster.
+
+It provides storage to applications running inside Pods.
+
+Normally, when a Pod is deleted, the data stored inside its container filesystem may be lost.
+
+To avoid this problem, Kubernetes provides persistent storage using PV and PVC.
+
+### Real-time example
+
+Imagine an e-commerce application.
+
+- A database Pod stores customer information.
+- The Pod crashes or gets deleted.
+- Kubernetes creates a new Pod.
+- The application must still access the old customer data.
+
+If the data is stored only inside the container, it may be lost.
+
+If the data is stored on a Persistent Volume, the replacement Pod can access the same persistent storage.
+
+### PV architecture
+
+```text
+                 Kubernetes Cluster
+                         |
+                         |
+                Persistent Volume
+                         |
+                  Persistent Storage
+                         |
+                    EBS Volume
+                         |
+                Persistent Data
+```
+
+### Important PV concepts
+
+| Field | Explanation |
+|---|---|
+| capacity | Storage size |
+| accessModes | How the volume can be mounted |
+| persistentVolumeReclaimPolicy | What happens when PVC is deleted |
+| storageClassName | Storage class associated with the PV |
+| volumeMode | Filesystem or Block |
+
+### Access modes
+
+| Access Mode | Meaning |
+|---|---|
+| ReadWriteOnce (RWO) | Can be mounted read-write by one node at a time |
+| ReadOnlyMany (ROX) | Can be mounted read-only by multiple nodes |
+| ReadWriteMany (RWX) | Can be mounted read-write by multiple nodes |
+| ReadWriteOncePod (RWOP) | Can be mounted read-write by one Pod, if supported |
+
+**Important:** RWO means one node, not necessarily one Pod. Multiple Pods on the same node may be able to use an RWO volume, depending on the storage driver and filesystem.
+
+---
+
+## 2. Persistent Volume Claim (PVC)
+
+### What is a PVC?
+
+A Persistent Volume Claim is a request for storage made by a user or application.
+
+Think of it this way:
+
+- PV = Storage available in the cluster.
+- PVC = Request for storage.
+- Pod = Application that consumes the storage.
+
+### Real-time example
+
+A DevOps engineer creates a 10Gi storage volume.
+
+An application needs 5Gi storage.
+
+The application creates a PVC requesting 5Gi.
+
+Kubernetes searches for a suitable PV and binds the PVC to it.
+
+### PV and PVC architecture
+
+```text
+                  Kubernetes Cluster
+                          |
+                          |
+                 Persistent Volume
+                       (10Gi)
+                          |
+                          |
+                  Persistent Volume
+                       Claim
+                       (5Gi)
+                          |
+                          |
+                      Pod
+                          |
+                          |
+                   Container
+                          |
+                          |
+                  /data directory
+```
+
+### Important point
+
+A PVC is not the actual storage device. It is a request for storage.
+
+Kubernetes binds a suitable PV to the PVC based on storage capacity, access modes, storage class and other requirements.
+
+---
+
+## 3. Static Provisioning using AWS EBS (Legacy Demonstration)
+
+**Important:** This example demonstrates the older in-tree AWS EBS volume integration. It is useful for understanding the original PV/PVC concept, but `awsElasticBlockStore` is deprecated in modern Kubernetes. For a new EKS environment, use the EBS CSI driver and StorageClass dynamic provisioning, covered later.
+
+### Step 1: Create an EBS volume
+
+1. Open AWS Console.
+2. Navigate to EC2.
+3. Select Elastic Block Store → Volumes.
+4. Click Create Volume.
+5. Select the required size, for example 1GiB.
+6. Select the Availability Zone where the Kubernetes worker node is running.
+7. Create the volume.
+
+**Important:** An EBS volume is AZ-specific. The volume must be attached to a compatible EC2 node in the same Availability Zone.
+
+Copy the EBS Volume ID.
+
+Example:
+
+```text
+vol-0123456789abcdef0
+```
+
+### Step 2: Create a PV YAML file
+
+File name:
+
+```bash
+vi ebs-pv.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: myebsvol
+spec:
+  capacity:
+    storage: 1Gi
+
+  volumeMode: Filesystem
+
+  accessModes:
+    - ReadWriteOnce
+
+  persistentVolumeReclaimPolicy: Retain
+
+  storageClassName: ""
+
+  awsElasticBlockStore:
+    volumeID: vol-0123456789abcdef0
+    fsType: ext4
+```
+
+Replace the example volume ID with your actual EBS volume ID.
+
+### Step 3: Apply the PV
+
+```bash
+kubectl apply -f ebs-pv.yaml
+```
+
+Check:
+
+```bash
+kubectl get pv
+```
+
+Expected output:
+
+```text
+NAME       CAPACITY   ACCESS MODES   RECLAIM POLICY   STATUS      CLAIM
+myebsvol   1Gi        RWO            Retain           Available
+```
+
+### Step 4: Create a PVC YAML file
+
+File name:
+
+```bash
+vi ebs-pvc.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: myebsvolclaim
+spec:
+  storageClassName: ""
+  accessModes:
+    - ReadWriteOnce
+
+  resources:
+    requests:
+      storage: 1Gi
+```
+
+### Step 5: Apply the PVC
+
+```bash
+kubectl apply -f ebs-pvc.yaml
+```
+
+Check:
+
+```bash
+kubectl get pvc
+```
+
+Expected output:
+
+```text
+NAME            STATUS   VOLUME     CAPACITY   ACCESS MODES
+myebsvolclaim   Bound    myebsvol   1Gi        RWO
+```
+
+Check PV:
+
+```bash
+kubectl get pv
+```
+
+Expected status:
+
+```text
+STATUS: Bound
+```
+
+### What happened?
+
+1. We created an EBS volume manually.
+2. We created a Persistent Volume referencing that EBS volume.
+3. We created a PVC requesting 1Gi storage.
+4. Kubernetes found a matching PV.
+5. Kubernetes bound the PVC to the PV.
+
+---
+
+## 4. Use PVC inside a Deployment
+
+Now we will attach the PVC to a Pod created by a Deployment.
+
+### Step 1: Create Deployment YAML
+
+File name:
+
+```bash
+vi pv-deployment.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pvdeploy
+
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: mypv
+
+  template:
+    metadata:
+      labels:
+        app: mypv
+
+    spec:
+      containers:
+        - name: shell
+          image: ubuntu
+          command:
+            - /bin/bash
+            - -c
+            - sleep 10000
+
+          volumeMounts:
+            - name: mypd
+              mountPath: /tmp/persistent
+
+      volumes:
+        - name: mypd
+          persistentVolumeClaim:
+            claimName: myebsvolclaim
+```
+
+### Understanding the YAML
+
+**Deployment**
+
+```yaml
+kind: Deployment
+```
+
+Creates and manages Pods.
+
+**Replicas**
+
+```yaml
+replicas: 1
+```
+
+Creates one Pod.
+
+**Selector**
+
+```yaml
+selector:
+  matchLabels:
+    app: mypv
+```
+
+Tells the Deployment which Pods it manages.
+
+**Container**
+
+```yaml
+containers:
+  - name: shell
+    image: ubuntu
+```
+
+Creates an Ubuntu container.
+
+**Volume mount**
+
+```yaml
+volumeMounts:
+  - name: mypd
+    mountPath: /tmp/persistent
+```
+
+Mounts persistent storage inside the container at `/tmp/persistent`.
+
+**Volume definition**
+
+```yaml
+volumes:
+  - name: mypd
+    persistentVolumeClaim:
+      claimName: myebsvolclaim
+```
+
+Connects the Pod to the PVC.
+
+### Step 2: Apply Deployment
+
+```bash
+kubectl apply -f pv-deployment.yaml
+```
+
+Check:
+
+```bash
+kubectl get deployments
+kubectl get pods -o wide
+```
+
+### Step 3: Enter inside the container
+
+```bash
+kubectl exec -it deployment/pvdeploy -- /bin/bash
+```
+
+Check the mount:
+
+```bash
+df -h
+```
+
+Navigate to the persistent directory:
+
+```bash
+cd /tmp/persistent
+```
+
+Create a file:
+
+```bash
+echo "Hello Kubernetes Persistent Storage" > test.txt
+```
+
+Read the file:
+
+```bash
+cat test.txt
+```
+
+Expected output:
+
+```text
+Hello Kubernetes Persistent Storage
+```
+
+Exit:
+
+```bash
+exit
+```
+
+### Step 4: Delete the Pod
+
+Find the Pod:
+
+```bash
+kubectl get pods
+```
+
+Delete it:
+
+```bash
+kubectl delete pod <pod-name>
+```
+
+The Deployment controller creates a replacement Pod.
+
+Check:
+
+```bash
+kubectl get pods -w
+```
+
+Enter the new Pod:
+
+```bash
+kubectl exec -it deployment/pvdeploy -- /bin/bash
+```
+
+Check the file:
+
+```bash
+cat /tmp/persistent/test.txt
+```
+
+Expected output:
+
+```text
+Hello Kubernetes Persistent Storage
+```
+
+### What did we learn?
+
+Even though the original Pod was deleted, the data remained on persistent storage.
+
+The replacement Pod mounted the same PVC and accessed the old data.
+
+**Production note:** For modern EKS, use the Amazon EBS CSI driver instead of the legacy `awsElasticBlockStore` volume source.
+
+---
+
+## 5. Reclaim Policy
+
+The reclaim policy determines what happens to the underlying storage when a PVC is deleted and released.
+
+| Policy | Meaning |
+|---|---|
+| Retain | Keeps the storage for manual recovery or cleanup |
+| Delete | Deletes the storage asset when supported by the provisioner |
+| Recycle | Deprecated; do not use in modern Kubernetes |
+
+### Retain example
+
+```yaml
+persistentVolumeReclaimPolicy: Retain
+```
+
+If the PVC is deleted:
+
+- The PV usually becomes Released.
+- The underlying storage is retained.
+- An administrator must handle recovery or cleanup.
+
+Check:
+
+```bash
+kubectl get pv
+```
+
+Describe:
+
+```bash
+kubectl describe pv myebsvol
+```
+
+---
+
+## 6. Dynamic Provisioning using StorageClass
+
+### What is Dynamic Provisioning?
+
+In static provisioning, an administrator manually creates the storage and PV.
+
+In dynamic provisioning, Kubernetes creates storage automatically through a StorageClass and a storage provisioner.
+
+### Static vs Dynamic Provisioning
+
+| Static Provisioning | Dynamic Provisioning |
+|---|---|
+| Admin creates storage manually | Storage is provisioned automatically |
+| Admin creates PV | Provisioner creates PV |
+| PVC binds to existing PV | PVC triggers storage provisioning |
+| More manual work | Less manual work |
+
+### Dynamic provisioning architecture
+
+```text
+              Developer creates PVC
+                       |
+                       |
+                 StorageClass
+                       |
+                       |
+               Storage Provisioner
+                       |
+                       |
+                Storage Backend
+                       |
+                       |
+                 New PV Created
+                       |
+                       |
+                 PVC becomes Bound
+                       |
+                       |
+                   Pod uses it
+```
+
+### Important AWS EKS note
+
+For modern EKS, install and configure the Amazon EBS CSI driver, including its required IAM permissions, before using an EBS StorageClass.
+
+Example StorageClass:
+
+```yaml
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: ebs-gp3
+provisioner: ebs.csi.aws.com
+
+parameters:
+  type: gp3
+  fsType: ext4
+
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+
+reclaimPolicy: Delete
+```
+
+Save:
+
+```bash
+vi ebs-gp3-storageclass.yaml
+```
+
+Apply:
+
+```bash
+kubectl apply -f ebs-gp3-storageclass.yaml
+```
+
+Check:
+
+```bash
+kubectl get storageclass
+```
+
+### Create a dynamic PVC
+
+File name:
+
+```bash
+vi dynamic-pvc.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dynamic-ebs-pvc
+
+spec:
+  accessModes:
+    - ReadWriteOnce
+
+  storageClassName: ebs-gp3
+
+  resources:
+    requests:
+      storage: 5Gi
+```
+
+Apply:
+
+```bash
+kubectl apply -f dynamic-pvc.yaml
+```
+
+Check:
+
+```bash
+kubectl get pvc
+```
+
+**Note:** With `WaitForFirstConsumer`, the PVC may remain Pending until a Pod using it is scheduled. This is expected behavior.
+
+### Create a Pod using the dynamic PVC
+
+File name:
+
+```bash
+vi dynamic-pod.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: dynamic-storage-pod
+
+spec:
+  containers:
+    - name: ubuntu
+      image: ubuntu
+      command:
+        - /bin/bash
+        - -c
+        - sleep 10000
+
+      volumeMounts:
+        - name: storage
+          mountPath: /data
+
+  volumes:
+    - name: storage
+      persistentVolumeClaim:
+        claimName: dynamic-ebs-pvc
+```
+
+Apply:
+
+```bash
+kubectl apply -f dynamic-pod.yaml
+```
+
+Check:
+
+```bash
+kubectl get pods
+kubectl get pvc
+kubectl get pv
+```
+
+Expected result after successful provisioning:
+
+```text
+PVC: Bound
+PV:  Created
+Pod: Running
+```
+
+Check the storage from inside the Pod:
+
+```bash
+kubectl exec -it dynamic-storage-pod -- /bin/bash
+```
+
+```bash
+df -h
+```
+
+```bash
+echo "Dynamic provisioning test" > /data/test.txt
+cat /data/test.txt
+```
+
+### Important EBS limitations
+
+- EBS volumes are AZ-specific.
+- EBS normally supports ReadWriteOnce, not shared multi-node ReadWriteMany.
+- Use EFS when multiple nodes need shared ReadWriteMany storage.
+- The EBS CSI driver must be installed and correctly configured.
+- A PVC may remain Pending if no compatible node or storage provisioner is available.
+
+---
+
+# PART 2: KUBERNETES HEALTH CHECKS AND LIVENESS PROBES
+
+## 7. What is a Health Check?
+
+A health check is a mechanism used to determine whether an application running inside a container is healthy.
+
+Kubernetes provides three main types of probes:
+
+1. Liveness Probe
+2. Readiness Probe
+3. Startup Probe
+
+### Why do we need health checks?
+
+Imagine an application running inside a container.
+
+The container is running, but the application is stuck.
+
+Kubernetes may see the container as Running even though the application is not responding.
+
+Health checks help Kubernetes understand the actual application health.
+
+---
+
+## 8. Liveness Probe
+
+### What is a Liveness Probe?
+
+A Liveness Probe checks whether a container is still alive and functioning.
+
+If the liveness probe repeatedly fails, Kubernetes restarts the container.
+
+### Real-time example
+
+Imagine a Java application running inside a Kubernetes Pod.
+
+The container is running, but the Java application is stuck because of an internal issue.
+
+The liveness probe checks the application.
+
+If the check fails repeatedly, Kubernetes restarts the container.
+
+### Liveness Probe architecture
+
+```text
+                  Kubernetes
+                       |
+                       |
+                 Liveness Probe
+                       |
+                       |
+              Is application healthy?
+                       |
+                 +-----+-----+
+                 |           |
+                YES          NO
+                 |           |
+              Continue    Failure threshold
+              Running         reached?
+                             |
+                         Container
+                          Restart
+```
+
+---
+
+## 9. Liveness Probe using Exec Command
+
+### Step 1: Create Pod YAML
+
+File name:
+
+```bash
+vi liveness-pod.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mylivenessprobe
+  labels:
+    test: liveness
+
+spec:
+  containers:
+    - name: liveness
+      image: ubuntu
+
+      args:
+        - /bin/sh
+        - -c
+        - touch /tmp/healthy; sleep 1000
+
+      livenessProbe:
+        exec:
+          command:
+            - cat
+            - /tmp/healthy
+
+        initialDelaySeconds: 5
+        periodSeconds: 5
+        timeoutSeconds: 2
+        failureThreshold: 3
+```
+
+### Step 2: Apply YAML
+
+```bash
+kubectl apply -f liveness-pod.yaml
+```
+
+Check:
+
+```bash
+kubectl get pods
+```
+
+Expected output:
+
+```text
+NAME              READY   STATUS    RESTARTS
+mylivenessprobe   1/1     Running   0
+```
+
+### Step 3: Understand the configuration
+
+**Exec command**
+
+```yaml
+exec:
+  command:
+    - cat
+    - /tmp/healthy
+```
+
+Kubernetes executes this command inside the container.
+
+If the file exists and `cat` succeeds, the probe succeeds.
+
+If the file does not exist, the command fails and the probe fails.
+
+**initialDelaySeconds**
+
+```yaml
+initialDelaySeconds: 5
+```
+
+Kubernetes waits 5 seconds after the container starts before beginning the probe.
+
+**periodSeconds**
+
+```yaml
+periodSeconds: 5
+```
+
+Kubernetes performs the probe every 5 seconds.
+
+**timeoutSeconds**
+
+```yaml
+timeoutSeconds: 2
+```
+
+The probe must complete within 2 seconds.
+
+**failureThreshold**
+
+```yaml
+failureThreshold: 3
+```
+
+Three consecutive failures cause the liveness probe to restart the container.
+
+---
+
+## 10. Intentional Failure: Liveness Probe
+
+Now we will intentionally remove the health file.
+
+Enter the container:
+
+```bash
+kubectl exec -it mylivenessprobe -- /bin/sh
+```
+
+Remove the file:
+
+```bash
+rm -f /tmp/healthy
+```
+
+Exit:
+
+```bash
+exit
+```
+
+Watch the Pod:
+
+```bash
+kubectl get pod mylivenessprobe -w
+```
+
+Check restart count:
+
+```bash
+kubectl get pod mylivenessprobe
+```
+
+You should observe the container restarting after the configured consecutive failures.
+
+### Step 11: Troubleshooting
+
+Check Pod details:
+
+```bash
+kubectl describe pod mylivenessprobe
+```
+
+Look at the Events section.
+
+You may see messages similar to:
+
+```text
+Warning  Unhealthy  Liveness probe failed
+Normal   Killing    Container failed liveness probe, will be restarted
+```
+
+Check logs:
+
+```bash
+kubectl logs mylivenessprobe
+```
+
+For previous container logs:
+
+```bash
+kubectl logs mylivenessprobe --previous
+```
+
+### Root Cause Analysis (RCA)
+
+| Problem | Root Cause |
+|---|---|
+| Liveness probe failed | Health file was removed |
+| Container restarted | Probe failed repeatedly |
+| Restart count increased | Kubernetes restarted the container |
+
+### Fix
+
+Recreate the Pod using the original YAML:
+
+```bash
+kubectl delete pod mylivenessprobe
+kubectl apply -f liveness-pod.yaml
+```
+
+Check:
+
+```bash
+kubectl get pods
+```
+
+---
+
+## 12. Other Types of Kubernetes Probes
+
+### Readiness Probe
+
+Readiness determines whether a container is ready to receive traffic.
+
+If readiness fails:
+
+- The container is not restarted just because of that failure.
+- The Pod is marked not ready.
+- The Pod is removed from the ready endpoints of its Service.
+
+Example:
+
+```yaml
+readinessProbe:
+  exec:
+    command:
+      - cat
+      - /tmp/healthy
+  initialDelaySeconds: 5
+  periodSeconds: 5
+```
+
+### Startup Probe
+
+Startup Probe checks whether an application has finished starting.
+
+It is useful for slow-starting applications.
+
+Example:
+
+```yaml
+startupProbe:
+  exec:
+    command:
+      - cat
+      - /tmp/healthy
+  initialDelaySeconds: 5
+  periodSeconds: 5
+  failureThreshold: 30
+```
+
+### Comparison
+
+| Probe | Purpose | What happens when it fails? |
+|---|---|---|
+| Liveness | Checks whether the application is alive | Container is restarted after threshold |
+| Readiness | Checks whether the application can receive traffic | Pod becomes not ready |
+| Startup | Checks whether the application has started | Container is restarted after threshold |
+
+---
+
+## 13. Common Troubleshooting Commands
+
+### Persistent Storage
+
+```bash
+kubectl get pv
+kubectl get pvc
+kubectl get storageclass
+kubectl describe pv myebsvol
+kubectl describe pvc myebsvolclaim
+kubectl get events --sort-by=.metadata.creationTimestamp
+```
+
+### Deployment and Pod
+
+```bash
+kubectl get deployments
+kubectl get pods -o wide
+kubectl describe pod <pod-name>
+kubectl logs <pod-name>
+kubectl exec -it <pod-name> -- /bin/bash
+```
+
+### Liveness Probe
+
+```bash
+kubectl get pods -w
+kubectl describe pod mylivenessprobe
+kubectl logs mylivenessprobe
+kubectl logs mylivenessprobe --previous
+```
+
+---
+
+## 14. Interview Questions and Answers
+
+**Q1. What is a Persistent Volume?**
+
+A Persistent Volume is a storage resource in a Kubernetes cluster that provides persistent storage to applications.
+
+**Q2. What is a Persistent Volume Claim?**
+
+A PVC is a request for storage made by an application or user.
+
+**Q3. What is the difference between PV and PVC?**
+
+PV represents available storage. PVC represents a request for storage.
+
+**Q4. What is StorageClass?**
+
+StorageClass defines how storage should be dynamically provisioned.
+
+**Q5. What is dynamic provisioning?**
+
+Dynamic provisioning automatically creates storage when a PVC requests it.
+
+**Q6. What is static provisioning?**
+
+Static provisioning means an administrator manually creates the storage and PV before a PVC requests it.
+
+**Q7. What happens when a Pod using a PVC is deleted?**
+
+The Pod is deleted, but the PVC and underlying persistent data normally remain. A replacement Pod can mount the same claim.
+
+**Q8. What is the difference between ReadWriteOnce and ReadWriteMany?**
+
+ReadWriteOnce allows read-write mounting by one node at a time. ReadWriteMany allows read-write mounting from multiple nodes when supported by the storage system.
+
+**Q9. What is a reclaim policy?**
+
+It determines what happens to the storage asset after its PVC is deleted and the PV is released.
+
+**Q10. What is a Liveness Probe?**
+
+A Liveness Probe checks whether an application is still alive. If it repeatedly fails, Kubernetes restarts the container.
+
+**Q11. What is a Readiness Probe?**
+
+A Readiness Probe checks whether an application can receive traffic.
+
+**Q12. What is a Startup Probe?**
+
+A Startup Probe checks whether an application has completed its startup process.
+
+**Q13. What is the difference between Liveness and Readiness?**
+
+Liveness determines whether a container should be restarted. Readiness determines whether a Pod should receive traffic.
+
+**Q14. Why do we use EBS CSI driver in EKS?**
+
+The EBS CSI driver integrates Amazon EBS storage with Kubernetes and allows Kubernetes to provision and manage EBS volumes.
+
+**Q15. Why can an EBS PVC remain Pending?**
+
+Possible reasons include a missing CSI driver, missing IAM permissions, unavailable compatible Availability Zone, insufficient capacity or an incorrect StorageClass.
+
+---
+
+## 15. Lab Cleanup
+
+Only delete resources created by this guide.
+
+For the legacy static EBS demonstration:
+
+```bash
+kubectl delete -f pv-deployment.yaml
+kubectl delete -f ebs-pvc.yaml
+```
+
+Check the PV:
+
+```bash
+kubectl get pv
+```
+
+Because the reclaim policy is Retain, the PV and EBS volume may remain. Inspect them before manually cleaning up.
+
+For the dynamic EBS demonstration:
+
+```bash
+kubectl delete -f dynamic-pod.yaml
+kubectl delete -f dynamic-pvc.yaml
+```
+
+If the StorageClass uses reclaim policy Delete, the dynamically provisioned EBS volume is normally deleted after the claim is released. Verify the PV and AWS volume state before considering cleanup complete.
+
+Delete the StorageClass only if you created it for this lab and no other PVC depends on it:
+
+```bash
+kubectl delete -f ebs-gp3-storageclass.yaml
+```
+
+Delete the liveness Pod:
+
+```bash
+kubectl delete -f liveness-pod.yaml
+```
+
+---
+
+# Final Trainer Summary
+
+In this training session, we covered:
+
+1. Persistent Volume (PV).
+2. Persistent Volume Claim (PVC).
+3. Static provisioning.
+4. AWS EBS volume integration.
+5. Using PVC inside a Deployment.
+6. Persistent data validation after Pod deletion.
+7. Reclaim policies.
+8. StorageClass.
+9. Dynamic provisioning using EBS CSI.
+10. Liveness Probe.
+11. Intentional failure and troubleshooting.
+12. Readiness and Startup Probes.
+
+**Trainer's real-time explanation:**
+
+"In production, we should not store important application data inside the container filesystem. We use persistent storage so that application data survives Pod deletion and recreation. We use PV and PVC to connect Kubernetes workloads to storage. We use StorageClass and CSI drivers to automate storage provisioning. We also use health probes to monitor application health and keep workloads reliable."
+
+===============================================
+
+# Kubernetes Advanced Concepts – Trainer Notes and Hands-on Labs
+
+## Topics Covered
+
+1. ConfigMap
+2. ConfigMap as Environment Variables
+3. ConfigMap as Volume
+4. Secrets
+5. Secrets as Volumes
+6. Secrets as Environment Variables
+7. Namespaces
+8. Pod creation inside Namespace
+9. Resource Requests and Limits
+10. ResourceQuota
+11. LimitRange
+12. CPU and Memory Defaults
+13. Metrics Server
+14. Horizontal Pod Autoscaler (HPA)
+15. Kubernetes Jobs
+16. Parallel Jobs
+17. CronJobs
+18. Troubleshooting and Interview Questions
+
+---
+
+# PART 1: CONFIGMAP
+
+## 1. What is a ConfigMap?
+
+A ConfigMap is a Kubernetes object used to store non-sensitive configuration data as key-value pairs.
+
+Instead of hardcoding application configuration inside a container image, we can store configuration separately in a ConfigMap.
+
+### Real-time example
+
+Imagine an application deployed in three environments:
+
+- Development
+- Testing
+- Production
+
+The application uses different database URLs in each environment.
+
+Instead of building three different Docker images, we can use one Docker image and provide different configurations through ConfigMaps.
+
+### Example
+
+Development:
+
+```text
+DB_HOST=dev-db.example.com
+```
+
+Testing:
+
+```text
+DB_HOST=test-db.example.com
+```
+
+Production:
+
+```text
+DB_HOST=prod-db.example.com
+```
+
+### Why do we use ConfigMaps?
+
+- Separate configuration from application images.
+- Reuse the same container image across environments.
+- Manage configuration centrally.
+- Change application configuration without rebuilding the image.
+
+**Important:** ConfigMaps are not designed to store passwords, tokens, or other sensitive information. Use Secrets for those values.
+
+---
+
+## 2. Create a ConfigMap
+
+We can create ConfigMaps using the imperative command or YAML.
+
+### Method 1: Imperative command
+
+Create a ConfigMap:
+
+```bash
+kubectl create configmap mymap \
+  --from-literal=APP_NAME=ShoppingApp \
+  --from-literal=APP_ENV=development
+```
+
+Check:
+
+```bash
+kubectl get configmaps
+```
+
+Describe:
+
+```bash
+kubectl describe configmap mymap
+```
+
+View YAML:
+
+```bash
+kubectl get configmap mymap -o yaml
+```
+
+Expected data:
+
+```text
+APP_NAME: ShoppingApp
+APP_ENV: development
+```
+
+### Method 2: Create ConfigMap using YAML
+
+Create a file:
+
+```bash
+vi configmap.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mymap
+
+data:
+  APP_NAME: ShoppingApp
+  APP_ENV: development
+  sample.conf: |
+    server.port=8080
+    database.name=shopdb
+```
+
+Apply:
+
+```bash
+kubectl apply -f configmap.yaml
+```
+
+Check:
+
+```bash
+kubectl get configmap mymap
+```
+
+---
+
+## 3. Mount ConfigMap as a Volume
+
+### What does this mean?
+
+We can mount ConfigMap data inside a container as files.
+
+For example:
+
+```text
+ConfigMap
+   |
+   | sample.conf
+   |
+   v
+Pod
+   |
+   v
+Container
+   |
+   v
+/tmp/config/sample.conf
+```
+
+### Step 1: Create Pod YAML
+
+File:
+
+```bash
+vi configmap-volume-pod.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: myvolconfig
+
+spec:
+  containers:
+    - name: c1
+      image: busybox
+      command:
+        - /bin/sh
+        - -c
+        - while true; do echo Technical-Guftgu; sleep 5; done
+
+      volumeMounts:
+        - name: testconfigmap
+          mountPath: /tmp/config
+          readOnly: true
+
+  volumes:
+    - name: testconfigmap
+      configMap:
+        name: mymap
+        items:
+          - key: sample.conf
+            path: sample.conf
+```
+
+**Important:** The ConfigMap name must match the ConfigMap created earlier, and `sample.conf` must exist as a key.
+
+### Step 2: Apply Pod
+
+```bash
+kubectl apply -f configmap-volume-pod.yaml
+```
+
+Check:
+
+```bash
+kubectl get pods
+```
+
+### Step 3: Enter the container
+
+```bash
+kubectl exec -it myvolconfig -- /bin/sh
+```
+
+Check the mounted file:
+
+```bash
+ls -l /tmp/config
+```
+
+Read:
+
+```bash
+cat /tmp/config/sample.conf
+```
+
+Expected output:
+
+```text
+server.port=8080
+database.name=shopdb
+```
+
+### What happened?
+
+1. We created a ConfigMap.
+2. We created a Pod.
+3. We attached the ConfigMap using a volume.
+4. Kubernetes exposed the ConfigMap key as a file.
+5. The container accessed that file.
+
+**Note:** ConfigMap volumes are read-only. Updates to a ConfigMap can eventually appear in mounted files, but applications may need to reload the configuration. ConfigMap values consumed as environment variables do not update automatically in an already-running container.
+
+---
+
+## 4. Use ConfigMap as Environment Variables
+
+Instead of mounting configuration as files, we can inject ConfigMap values into container environment variables.
+
+### Step 1: Create Pod YAML
+
+File:
+
+```bash
+vi configmap-env-pod.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: myenvconfig
+
+spec:
+  containers:
+    - name: c1
+      image: busybox
+      command:
+        - /bin/sh
+        - -c
+        - while true; do echo Technical-Guftgu; sleep 5; done
+
+      env:
+        - name: MYENV
+          valueFrom:
+            configMapKeyRef:
+              name: mymap
+              key: APP_NAME
+```
+
+### Step 2: Apply
+
+```bash
+kubectl apply -f configmap-env-pod.yaml
+```
+
+Check:
+
+```bash
+kubectl get pods
+```
+
+### Step 3: Verify Environment Variable
+
+```bash
+kubectl exec -it myenvconfig -- printenv MYENV
+```
+
+Expected output:
+
+```text
+ShoppingApp
+```
+
+### Inject all ConfigMap keys
+
+We can also inject all eligible ConfigMap keys as environment variables using `envFrom`.
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: configmap-envfrom-demo
+
+spec:
+  containers:
+    - name: app
+      image: busybox
+      command: ["/bin/sh", "-c", "env; sleep 3600"]
+
+      envFrom:
+        - configMapRef:
+            name: mymap
+```
+
+Check:
+
+```bash
+kubectl exec -it configmap-envfrom-demo -- printenv APP_NAME
+```
+
+---
+
+# PART 2: SECRETS
+
+## 5. What is a Secret?
+
+A Secret is a Kubernetes object used to store sensitive information.
+
+Examples:
+
+- Database passwords
+- API tokens
+- Application credentials
+- TLS certificates
+- Registry authentication credentials
+
+### ConfigMap vs Secret
+
+| ConfigMap | Secret |
+|---|---|
+| Stores non-sensitive configuration | Stores sensitive configuration |
+| Plain text data | Data is Base64 encoded in the standard YAML representation |
+| Used for URLs, application settings | Used for passwords, tokens and certificates |
+| Not intended for confidential values | Intended for sensitive values |
+
+**Important security point:** Base64 is encoding, not encryption. Configure encryption at rest, restrict RBAC access, and avoid committing Secret manifests containing real credentials to Git.
+
+---
+
+## 6. Create a Secret
+
+### Method 1: Imperative command
+
+```bash
+kubectl create secret generic mysecret \
+  --from-literal=username=admin \
+  --from-literal=password=MyDemoPassword123
+```
+
+Check:
+
+```bash
+kubectl get secrets
+```
+
+Describe:
+
+```bash
+kubectl describe secret mysecret
+```
+
+View YAML:
+
+```bash
+kubectl get secret mysecret -o yaml
+```
+
+The values are Base64 encoded in the YAML output.
+
+Decode a value:
+
+```bash
+kubectl get secret mysecret -o jsonpath='{.data.username}' | base64 -d
+```
+
+Expected:
+
+```text
+admin
+```
+
+Do not display real passwords in terminal recordings, logs or shared screenshots.
+
+### Method 2: YAML
+
+Create:
+
+```bash
+vi secret.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mysecret
+
+type: Opaque
+
+stringData:
+  username: admin
+  password: MyDemoPassword123
+```
+
+Apply:
+
+```bash
+kubectl apply -f secret.yaml
+```
+
+`stringData` accepts plain text input. Kubernetes stores the Secret data in its encoded representation.
+
+---
+
+## 7. Mount Secret as a Volume
+
+### Step 1: Create Pod YAML
+
+File:
+
+```bash
+vi secret-volume-pod.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: myvolsecret
+
+spec:
+  containers:
+    - name: c1
+      image: busybox
+      command:
+        - /bin/sh
+        - -c
+        - while true; do echo Technical-Guftgu; sleep 5; done
+
+      volumeMounts:
+        - name: testsecret
+          mountPath: /tmp/mysecrets
+          readOnly: true
+
+  volumes:
+    - name: testsecret
+      secret:
+        secretName: mysecret
+```
+
+### Step 2: Apply
+
+```bash
+kubectl apply -f secret-volume-pod.yaml
+```
+
+Check:
+
+```bash
+kubectl get pods
+```
+
+### Step 3: Verify inside container
+
+```bash
+kubectl exec -it myvolsecret -- /bin/sh
+```
+
+Check:
+
+```bash
+ls -l /tmp/mysecrets
+```
+
+Read username:
+
+```bash
+cat /tmp/mysecrets/username
+```
+
+Expected:
+
+```text
+admin
+```
+
+Read password only in this controlled lab:
+
+```bash
+cat /tmp/mysecrets/password
+```
+
+### What happened?
+
+Kubernetes mounted each Secret key as a file inside the container.
+
+The files are read-only by default.
+
+---
+
+## 8. Use Secret as Environment Variables
+
+Create:
+
+```bash
+vi secret-env-pod.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: secret-env-demo
+
+spec:
+  containers:
+    - name: app
+      image: busybox
+      command:
+        - /bin/sh
+        - -c
+        - sleep 3600
+
+      env:
+        - name: DB_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: mysecret
+              key: username
+
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: mysecret
+              key: password
+```
+
+Apply:
+
+```bash
+kubectl apply -f secret-env-pod.yaml
+```
+
+Verify username:
+
+```bash
+kubectl exec -it secret-env-demo -- printenv DB_USERNAME
+```
+
+Do not print actual production passwords to terminal output.
+
+---
+
+# PART 3: NAMESPACES
+
+## 9. What is a Namespace?
+
+A Namespace is a logical separation mechanism inside a Kubernetes cluster.
+
+It helps organize resources and separate environments or teams.
+
+### Real-time example
+
+Imagine a company has three environments:
+
+- Development
+- Testing
+- Production
+
+Instead of creating three Kubernetes clusters, the company can use separate namespaces within one cluster when appropriate.
+
+```text
+                 Kubernetes Cluster
+                         |
+          +--------------+--------------+
+          |              |              |
+        dev             test           prod
+          |              |              |
+       Pods            Pods           Pods
+       Services        Services       Services
+       ConfigMaps      ConfigMaps     ConfigMaps
+```
+
+### Why use Namespaces?
+
+- Separate application environments.
+- Organize team resources.
+- Apply ResourceQuotas.
+- Apply namespace-specific policies.
+- Control access using RBAC.
+
+---
+
+## 10. Create a Namespace
+
+### Method 1: Command
+
+```bash
+kubectl create namespace dev
+```
+
+Check:
+
+```bash
+kubectl get namespaces
+```
+
+### Method 2: YAML
+
+File:
+
+```bash
+vi namespace.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dev
+  labels:
+    environment: development
+```
+
+Apply:
+
+```bash
+kubectl apply -f namespace.yaml
+```
+
+Check:
+
+```bash
+kubectl get ns
+```
+
+---
+
+## 11. Create a Pod inside a Namespace
+
+File:
+
+```bash
+vi pod.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: testpod
+  namespace: dev
+
+spec:
+  containers:
+    - name: c00
+      image: ubuntu
+      command:
+        - /bin/bash
+        - -c
+        - while true; do echo Technical Guftgu; sleep 5; done
+
+  restartPolicy: Never
+```
+
+Apply:
+
+```bash
+kubectl apply -f pod.yaml
+```
+
+Check:
+
+```bash
+kubectl get pods -n dev
+```
+
+Describe:
+
+```bash
+kubectl describe pod testpod -n dev
+```
+
+Logs:
+
+```bash
+kubectl logs testpod -n dev
+```
+
+### Create a Pod without writing namespace in YAML
+
+```bash
+kubectl run nginx --image=nginx -n dev
+```
+
+---
+
+## 12. Change the Default Namespace in kubectl Context
+
+By default, kubectl uses the `default` namespace.
+
+We can change the current context's default namespace.
+
+Check current context:
+
+```bash
+kubectl config current-context
+```
+
+Set namespace:
+
+```bash
+kubectl config set-context \
+  --current \
+  --namespace=dev
+```
+
+Check:
+
+```bash
+kubectl config view --minify | grep namespace
+```
+
+Now:
+
+```bash
+kubectl get pods
+```
+
+will show Pods in the `dev` namespace by default.
+
+To return to default:
+
+```bash
+kubectl config set-context \
+  --current \
+  --namespace=default
+```
+
+**Important:** This changes your local kubectl context configuration. It does not move existing resources between namespaces.
+
+---
+
+# PART 4: RESOURCE REQUESTS AND LIMITS
+
+## 13. What are Resource Requests?
+
+A resource request tells Kubernetes how much CPU or memory a container needs.
+
+The scheduler uses requests when deciding which worker node can run the Pod.
+
+### Example
+
+```yaml
+resources:
+  requests:
+    memory: "64Mi"
+    cpu: "100m"
+```
+
+Meaning:
+
+- Memory request: 64 MiB.
+- CPU request: 100 millicores.
+
+100m CPU means 0.1 CPU core.
+
+## 14. What are Resource Limits?
+
+A resource limit defines the maximum CPU or memory a container is allowed to use.
+
+Example:
+
+```yaml
+resources:
+  limits:
+    memory: "128Mi"
+    cpu: "200m"
+```
+
+Meaning:
+
+- Memory limit: 128 MiB.
+- CPU limit: 200 millicores.
+
+### Requests vs Limits
+
+| Requests | Limits |
+|---|---|
+| Used for scheduling | Enforced at runtime |
+| Minimum resource reservation for scheduling | Maximum permitted resource usage |
+| Helps scheduler select nodes | Helps control resource consumption |
+| CPU and memory | CPU and memory |
+
+### CPU units
+
+| Value | Meaning |
+|---|---|
+| 100m | 0.1 CPU |
+| 250m | 0.25 CPU |
+| 500m | 0.5 CPU |
+| 1000m | 1 CPU |
+| 2000m | 2 CPUs |
+
+---
+
+## 15. Create a Pod with Requests and Limits
+
+File:
+
+```bash
+vi resources-pod.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: resources
+
+spec:
+  containers:
+    - name: resource
+      image: nginx
+
+      resources:
+        requests:
+          memory: "64Mi"
+          cpu: "100m"
+
+        limits:
+          memory: "128Mi"
+          cpu: "200m"
+```
+
+Apply:
+
+```bash
+kubectl apply -f resources-pod.yaml
+```
+
+Check:
+
+```bash
+kubectl get pods
+```
+
+Describe:
+
+```bash
+kubectl describe pod resources
+```
+
+Find the Requests and Limits section.
+
+---
+
+# PART 5: RESOURCE QUOTA
+
+## 16. What is ResourceQuota?
+
+ResourceQuota limits the total resource consumption allowed in a Namespace.
+
+### Real-time example
+
+A company has a shared Kubernetes cluster.
+
+The development team should not consume all the cluster resources.
+
+The administrator can create a ResourceQuota for the development namespace.
+
+Example:
+
+```text
+Development Namespace
+  |
+  |-- Maximum CPU requests: 200m
+  |-- Maximum CPU limits: 400m
+  |-- Maximum memory requests: 200Mi
+  |-- Maximum memory limits: 400Mi
+```
+
+### Step 1: Create ResourceQuota
+
+File:
+
+```bash
+vi resourcequota.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: myquota
+  namespace: dev
+
+spec:
+  hard:
+    requests.cpu: "200m"
+    limits.cpu: "400m"
+    requests.memory: "200Mi"
+    limits.memory: "400Mi"
+```
+
+### Step 2: Apply
+
+```bash
+kubectl apply -f resourcequota.yaml
+```
+
+Check:
+
+```bash
+kubectl get resourcequota -n dev
+```
+
+Describe:
+
+```bash
+kubectl describe resourcequota myquota -n dev
+```
+
+### Step 3: Create a Pod within the quota
+
+File:
+
+```bash
+vi quota-pod.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: quota-demo
+  namespace: dev
+
+spec:
+  containers:
+    - name: nginx
+      image: nginx
+
+      resources:
+        requests:
+          cpu: "100m"
+          memory: "64Mi"
+
+        limits:
+          cpu: "200m"
+          memory: "128Mi"
+```
+
+Apply:
+
+```bash
+kubectl apply -f quota-pod.yaml
+```
+
+Check:
+
+```bash
+kubectl get pods -n dev
+kubectl describe resourcequota myquota -n dev
+```
+
+### Step 4: Intentional Failure
+
+Create another Pod that requests more resources than the remaining quota permits.
+
+File:
+
+```bash
+vi quota-failure-pod.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: quota-failure
+  namespace: dev
+
+spec:
+  containers:
+    - name: nginx
+      image: nginx
+
+      resources:
+        requests:
+          cpu: "200m"
+          memory: "128Mi"
+
+        limits:
+          cpu: "300m"
+          memory: "256Mi"
+```
+
+Apply:
+
+```bash
+kubectl apply -f quota-failure-pod.yaml
+```
+
+Expected behavior:
+
+The API server rejects the Pod if its requested quota exceeds the remaining quota.
+
+Possible error:
+
+```text
+exceeded quota
+```
+
+Check:
+
+```bash
+kubectl describe resourcequota myquota -n dev
+```
+
+### Troubleshooting
+
+```bash
+kubectl get resourcequota -n dev
+kubectl describe resourcequota myquota -n dev
+kubectl get events -n dev --sort-by=.metadata.creationTimestamp
+```
+
+**Important:** When a ResourceQuota requires CPU and memory requests or limits, Pods must specify the required resource fields. Quotas apply to the namespace, not individually to each Pod.
+
+---
+
+# PART 6: LIMIT RANGE
+
+## 17. What is LimitRange?
+
+LimitRange is used to define minimum, maximum and default resource values for containers or Pods inside a Namespace.
+
+### ResourceQuota vs LimitRange
+
+| ResourceQuota | LimitRange |
+|---|---|
+| Controls total namespace consumption | Controls individual container/Pod resource constraints |
+| Limits aggregate CPU and memory | Defines min/max/default resources |
+| Example: Namespace maximum 4 CPUs | Example: Container maximum 1 CPU |
+
+### Real-time example
+
+A company wants every container in the development namespace to have:
+
+- Default CPU request: 500m.
+- Default CPU limit: 1 CPU.
+- Maximum memory: 1Gi.
+- Minimum memory: 500Mi.
+
+LimitRange can enforce these policies.
+
+### Step 1: Create LimitRange
+
+File:
+
+```bash
+vi cpu-limit-range.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: cpu-limit-range
+  namespace: dev
+
+spec:
+  limits:
+    - type: Container
+
+      default:
+        cpu: "1"
+
+      defaultRequest:
+        cpu: "500m"
+```
+
+Apply:
+
+```bash
+kubectl apply -f cpu-limit-range.yaml
+```
+
+Check:
+
+```bash
+kubectl get limitrange -n dev
+```
+
+Describe:
+
+```bash
+kubectl describe limitrange cpu-limit-range -n dev
+```
+
+### Step 2: Create a Pod without CPU settings
+
+File:
+
+```bash
+vi default-cpu-pod.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: default-cpu-demo
+
+spec:
+  containers:
+    - name: nginx
+      image: nginx
+```
+
+Apply:
+
+```bash
+kubectl apply -f default-cpu-pod.yaml
+```
+
+Check:
+
+```bash
+kubectl describe pod default-cpu-demo -n dev
+```
+
+Kubernetes applies the LimitRange defaults to the container.
+
+Expected:
+
+```text
+Requests:
+  cpu: 500m
+
+Limits:
+  cpu: 1
+```
+
+---
+
+## 18. CPU LimitRange Demonstration
+
+Your original example had two Pods. We can demonstrate how default values are applied.
+
+### Pod 1: Only CPU limit specified
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: default-cpu-demo-2
+  namespace: dev
+
+spec:
+  containers:
+    - name: nginx
+      image: nginx
+
+      resources:
+        limits:
+          cpu: "1"
+```
+
+Apply:
+
+```bash
+kubectl apply -f cpu2.yaml
+```
+
+Because the CPU request is not specified, the LimitRange default request may be applied.
+
+### Pod 2: Only CPU request specified
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: default-cpu-demo-3
+  namespace: dev
+
+spec:
+  containers:
+    - name: nginx
+      image: nginx
+
+      resources:
+        requests:
+          cpu: "750m"
+```
+
+Apply:
+
+```bash
+kubectl apply -f cpu3.yaml
+```
+
+The default CPU limit may be applied from the LimitRange.
+
+Check:
+
+```bash
+kubectl describe pod default-cpu-demo-2 -n dev
+kubectl describe pod default-cpu-demo-3 -n dev
+```
+
+**Important:** A LimitRange default request or limit is applied when the corresponding value is omitted. If a limit is specified without a request and no LimitRange default request applies, Kubernetes normally defaults the request to the limit.
+
+---
+
+## 19. Memory Minimum and Maximum using LimitRange
+
+File:
+
+```bash
+vi mem-limit-range.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: mem-min-max-demo-lr
+  namespace: dev
+
+spec:
+  limits:
+    - type: Container
+
+      max:
+        memory: 1Gi
+
+      min:
+        memory: 500Mi
+```
+
+Apply:
+
+```bash
+kubectl apply -f mem-limit-range.yaml
+```
+
+### Create a Pod within the allowed range
+
+File:
+
+```bash
+vi memory-pod.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: constraints-mem-demo
+  namespace: dev
+
+spec:
+  containers:
+    - name: nginx
+      image: nginx
+
+      resources:
+        limits:
+          memory: "800Mi"
+
+        requests:
+          memory: "600Mi"
+```
+
+Apply:
+
+```bash
+kubectl apply -f memory-pod.yaml
+```
+
+This should be accepted because both memory values are within the configured range.
+
+### Intentional failure
+
+Try requesting more than the maximum.
+
+Example:
+
+```yaml
+resources:
+  requests:
+    memory: "600Mi"
+  limits:
+    memory: "2Gi"
+```
+
+Kubernetes should reject the Pod because its memory limit exceeds the LimitRange maximum.
+
+### Troubleshooting
+
+```bash
+kubectl describe limitrange mem-min-max-demo-lr -n dev
+kubectl get events -n dev --sort-by=.metadata.creationTimestamp
+```
+
+---
+
+# PART 7: METRICS SERVER
+
+## 20. What is Metrics Server?
+
+Metrics Server collects resource usage information from Kubernetes nodes and Pods.
+
+It provides CPU and memory metrics through the Kubernetes Metrics API.
+
+It is commonly used by:
+
+- kubectl top
+- Horizontal Pod Autoscaler (HPA)
+
+### Architecture
+
+```text
+              Kubernetes Cluster
+                      |
+                      |
+                Metrics Server
+                      |
+            +---------+---------+
+            |                   |
+        Worker Node 1       Worker Node 2
+            |                   |
+          Kubelet             Kubelet
+            |                   |
+        Pod Metrics          Pod Metrics
+```
+
+### Check Metrics Server
+
+```bash
+kubectl get deployment metrics-server -n kube-system
+```
+
+If it is already installed, check:
+
+```bash
+kubectl top nodes
+kubectl top pods -A
+```
+
+If you are using Minikube, you can enable its addon:
+
+```bash
+minikube addons enable metrics-server
+```
+
+Check:
+
+```bash
+kubectl get pods -n kube-system
+```
+
+For EKS, install the official Metrics Server using its maintained installation instructions.
+
+Official project:
+
+https://github.com/kubernetes-sigs/metrics-server
+
+**Important:** Metrics Server provides resource usage metrics. It is not a full monitoring system like Prometheus and Grafana.
+
+---
+
+# PART 8: HORIZONTAL POD AUTOSCALER (HPA)
+
+## 21. What is HPA?
+
+HPA automatically increases or decreases the number of Pod replicas based on observed metrics.
+
+For example:
+
+If CPU utilization increases, Kubernetes can increase the number of Pods.
+
+If CPU utilization decreases, Kubernetes can reduce the number of Pods, subject to configured minimum and maximum replicas.
+
+### Real-time example
+
+Imagine an e-commerce website.
+
+During normal hours:
+
+```text
+3 Pods
+```
+
+During a festival sale:
+
+```text
+High traffic
+     |
+     v
+CPU utilization increases
+     |
+     v
+HPA detects high CPU
+     |
+     v
+Replicas increase
+     |
+     v
+More Pods handle traffic
+```
+
+### Important requirements
+
+- Metrics Server or another supported metrics API must be available.
+- The Deployment should have CPU resource requests for CPU utilization-based scaling.
+- The Deployment should be managed by a controller such as a Deployment.
+
+---
+
+## 22. Create Deployment for HPA
+
+File:
+
+```bash
+vi hpa-deployment.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mydeploy
+
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      name: deployment
+
+  template:
+    metadata:
+      labels:
+        name: deployment
+
+    spec:
+      containers:
+        - name: c00
+          image: httpd
+
+          ports:
+            - containerPort: 80
+
+          resources:
+            requests:
+              cpu: 200m
+
+            limits:
+              cpu: 500m
+```
+
+Apply:
+
+```bash
+kubectl apply -f hpa-deployment.yaml
+```
+
+Check:
+
+```bash
+kubectl get deployments
+kubectl get pods
+```
+
+## 23. Create HPA using kubectl
+
+```bash
+kubectl autoscale deployment mydeploy \
+  --cpu-percent=20 \
+  --min=1 \
+  --max=10
+```
+
+Check:
+
+```bash
+kubectl get hpa
+```
+
+Describe:
+
+```bash
+kubectl describe hpa mydeploy
+```
+
+**Explanation:**
+
+| Parameter | Meaning |
+|---|---|
+| cpu-percent=20 | Target average CPU utilization |
+| min=1 | Minimum number of Pods |
+| max=10 | Maximum number of Pods |
+
+CPU utilization is calculated relative to the CPU requests of the containers.
+
+### Create HPA using YAML
+
+```yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: mydeploy-hpa
+
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: mydeploy
+
+  minReplicas: 1
+  maxReplicas: 10
+
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 20
+```
+
+Apply:
+
+```bash
+kubectl apply -f hpa.yaml
+```
+
+### Monitor HPA
+
+```bash
+kubectl get hpa -w
+```
+
+Check Pods:
+
+```bash
+kubectl get pods -w
+```
+
+### Important HPA point
+
+HPA does not immediately create Pods simply because it exists. It needs valid metrics and the target metric must exceed the configured threshold.
+
+If metrics are unavailable, HPA may show `<unknown>`.
+
+---
+
+# PART 9: KUBERNETES JOBS
+
+## 24. What is a Job?
+
+A Job is a Kubernetes resource used to run a task that should complete successfully.
+
+Unlike a normal application Deployment, which continuously maintains running Pods, a Job runs work until the required number of successful completions is reached.
+
+### Real-time examples
+
+- Database backup
+- Database migration
+- Report generation
+- Batch processing
+- Data cleanup
+- One-time maintenance tasks
+
+### Deployment vs Job
+
+| Deployment | Job |
+|---|---|
+| Runs continuous workloads | Runs finite tasks |
+| Maintains desired running replicas | Tracks successful completions |
+| Used for web applications and services | Used for batch tasks and one-time work |
+
+---
+
+## 25. Create a Simple Job
+
+File:
+
+```bash
+vi job.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: testjob
+
+spec:
+  template:
+    metadata:
+      labels:
+        app: testjob
+
+    spec:
+      containers:
+        - name: counter
+          image: busybox
+          command:
+            - /bin/sh
+            - -c
+            - echo Technical-Guftgu; sleep 5
+
+      restartPolicy: Never
+```
+
+Apply:
+
+```bash
+kubectl apply -f job.yaml
+```
+
+Check:
+
+```bash
+kubectl get jobs
+kubectl get pods
+```
+
+Expected Job status:
+
+```text
+NAME      COMPLETIONS
+testjob   1/1
+```
+
+Check logs:
+
+```bash
+kubectl logs job/testjob
+```
+
+Expected:
+
+```text
+Technical-Guftgu
+```
+
+### Understanding restartPolicy
+
+Jobs support:
+
+- Never
+- OnFailure
+
+`Always` is not valid for a Job Pod template.
+
+---
+
+## 26. Parallel Jobs
+
+A Job can execute multiple Pods in parallel.
+
+### Real-time example
+
+Imagine we need to process 5 independent files.
+
+Instead of processing all files one by one, we can run multiple workers simultaneously.
+
+### YAML
+
+File:
+
+```bash
+vi parallel-job.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: parallel-job
+
+spec:
+  completions: 5
+  parallelism: 5
+
+  template:
+    spec:
+      containers:
+        - name: counter
+          image: busybox
+          command:
+            - /bin/sh
+            - -c
+            - echo Processing task; sleep 10
+
+      restartPolicy: Never
+```
+
+Apply:
+
+```bash
+kubectl apply -f parallel-job.yaml
+```
+
+Check:
+
+```bash
+kubectl get jobs
+kubectl get pods
+```
+
+Expected:
+
+```text
+NAME           COMPLETIONS
+parallel-job   5/5
+```
+
+### Important fields
+
+| Field | Meaning |
+|---|---|
+| completions | Total successful tasks required |
+| parallelism | Maximum number of Pods running at the same time |
+| activeDeadlineSeconds | Maximum allowed active duration for the Job |
+
+### Job timeout example
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: timeout-job
+
+spec:
+  parallelism: 5
+  completions: 5
+  activeDeadlineSeconds: 10
+
+  template:
+    spec:
+      containers:
+        - name: counter
+          image: busybox
+          command:
+            - /bin/sh
+            - -c
+            - echo Processing; sleep 20
+
+      restartPolicy: Never
+```
+
+If the Job exceeds its active deadline, Kubernetes terminates it and marks it failed.
+
+**Note:** `activeDeadlineSeconds` applies to the overall active duration of the Job, not separately to each Pod.
+
+---
+
+# PART 10: CRONJOBS
+
+## 27. What is a CronJob?
+
+A CronJob creates Jobs on a repeating schedule.
+
+It is similar to Linux cron.
+
+### Real-time examples
+
+- Daily database backup.
+- Weekly cleanup.
+- Every-minute health report.
+- Monthly billing process.
+- Scheduled data processing.
+
+### Linux Cron vs Kubernetes CronJob
+
+Linux:
+
+```bash
+* * * * * command
+```
+
+Kubernetes:
+
+```yaml
+schedule: "* * * * *"
+```
+
+Both use cron-style scheduling expressions.
+
+---
+
+## 28. CronJob YAML
+
+**Important:** Your original example used `batch/v1beta1`. That API is deprecated and removed from modern Kubernetes versions. Use `batch/v1`.
+
+File:
+
+```bash
+vi cronjob.yaml
+```
+
+YAML:
+
+```yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: bhupi
+
+spec:
+  schedule: "* * * * *"
+
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: bhupi
+              image: busybox
+              command:
+                - /bin/sh
+                - -c
+                - echo Technical-Guftgu; sleep 5
+
+          restartPolicy: Never
+```
+
+Apply:
+
+```bash
+kubectl apply -f cronjob.yaml
+```
+
+Check:
+
+```bash
+kubectl get cronjobs
+```
+
+Wait for the scheduled execution:
+
+```bash
+kubectl get jobs -w
+```
+
+Check Pods:
+
+```bash
+kubectl get pods
+```
+
+Check Job logs:
+
+```bash
+kubectl logs job/<job-name>
+```
+
+### Understanding the schedule
+
+```text
+* * * * *
+| | | | |
+| | | | +---- Day of week
+| | | +------ Month
+| | +-------- Day of month
+| +---------- Hour
++------------ Minute
+```
+
+Examples:
+
+| Schedule | Meaning |
+|---|---|
+| `* * * * *` | Every minute |
+| `*/5 * * * *` | Every 5 minutes |
+| `0 * * * *` | Every hour |
+| `0 2 * * *` | Every day at 2 AM |
+| `0 0 * * 0` | Every Sunday at midnight |
+| `0 9 * * 1-5` | Weekdays at 9 AM |
+
+### CronJob concurrency policies
+
+Kubernetes supports three concurrency policies:
+
+| Policy | Meaning |
+|---|---|
+| Allow | Allows concurrent Jobs |
+| Forbid | Skips a new Job if the previous Job is still running |
+| Replace | Replaces the currently running Job with a new one |
+
+Example:
+
+```yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: safe-cronjob
+
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: task
+              image: busybox
+              command: ["/bin/sh", "-c", "echo Scheduled task; sleep 10"]
+
+          restartPolicy: Never
+```
+
+### Suspend CronJob
+
+Pause future scheduling:
+
+```bash
+kubectl patch cronjob bhupi -p '{"spec":{"suspend":true}}'
+```
+
+Resume:
+
+```bash
+kubectl patch cronjob bhupi -p '{"spec":{"suspend":false}}'
+```
+
+---
+
+# PART 11: IMPORTANT TROUBLESHOOTING COMMANDS
+
+## ConfigMap
+
+```bash
+kubectl get configmaps
+kubectl describe configmap mymap
+kubectl get configmap mymap -o yaml
+kubectl get pods
+kubectl describe pod myvolconfig
+kubectl logs myvolconfig
+```
+
+## Secrets
+
+```bash
+kubectl get secrets
+kubectl describe secret mysecret
+kubectl get secret mysecret -o yaml
+kubectl describe pod myvolsecret
+```
+
+## Namespaces
+
+```bash
+kubectl get namespaces
+kubectl get pods -A
+kubectl get pods -n dev
+kubectl describe namespace dev
+```
+
+## Resources and Quotas
+
+```bash
+kubectl describe pod resources
+kubectl get resourcequota -A
+kubectl describe resourcequota myquota -n dev
+kubectl get limitrange -A
+kubectl describe limitrange cpu-limit-range -n dev
+```
+
+## Metrics and HPA
+
+```bash
+kubectl top nodes
+kubectl top pods -A
+kubectl get hpa -A
+kubectl describe hpa mydeploy
+```
+
+## Jobs and CronJobs
+
+```bash
+kubectl get jobs
+kubectl describe job testjob
+kubectl get cronjobs
+kubectl describe cronjob bhupi
+kubectl get pods
+kubectl logs job/testjob
+```
+
+## Events
+
+```bash
+kubectl get events --sort-by=.metadata.creationTimestamp
+```
+
+---
+
+# PART 12: INTERVIEW QUESTIONS AND ANSWERS
+
+### Q1. What is ConfigMap?
+
+ConfigMap is a Kubernetes object used to store non-sensitive application configuration as key-value pairs.
+
+### Q2. How can we use ConfigMap inside a Pod?
+
+We can use ConfigMap as environment variables or mount it as a volume.
+
+### Q3. What is the difference between ConfigMap and Secret?
+
+ConfigMap stores non-sensitive configuration. Secret is designed for sensitive values such as passwords and tokens.
+
+### Q4. Is Base64 encryption?
+
+No. Base64 is an encoding mechanism, not encryption.
+
+### Q5. What is a Namespace?
+
+Namespace provides logical isolation and organization of Kubernetes resources inside a cluster.
+
+### Q6. What is ResourceQuota?
+
+ResourceQuota controls the total resource consumption allowed inside a Namespace.
+
+### Q7. What is LimitRange?
+
+LimitRange defines default, minimum and maximum resource values for containers or Pods in a Namespace.
+
+### Q8. What is the difference between ResourceQuota and LimitRange?
+
+ResourceQuota controls aggregate resource usage in a namespace. LimitRange controls individual resource constraints and defaults.
+
+### Q9. What is a CPU request?
+
+CPU request tells the Kubernetes scheduler how much CPU a container needs for scheduling.
+
+### Q10. What is a CPU limit?
+
+CPU limit defines the maximum CPU usage allowed for a container. CPU can be throttled when the container reaches the limit.
+
+### Q11. What happens when a container exceeds its memory limit?
+
+The container can be terminated due to an out-of-memory condition, commonly shown as OOMKilled.
+
+### Q12. What is Metrics Server?
+
+Metrics Server collects CPU and memory usage metrics from Kubernetes nodes and Pods.
+
+### Q13. What is HPA?
+
+Horizontal Pod Autoscaler automatically adjusts the number of Pod replicas based on observed metrics.
+
+### Q14. Why do we configure CPU requests for HPA?
+
+CPU utilization-based HPA calculates utilization relative to CPU requests. Without valid requests, CPU utilization may be unavailable for scaling.
+
+### Q15. What is a Job?
+
+A Job runs a task until the required number of successful completions is achieved.
+
+### Q16. What is a CronJob?
+
+CronJob creates Jobs according to a scheduled time expression.
+
+### Q17. What is the difference between Job and CronJob?
+
+Job executes a finite task. CronJob schedules Jobs repeatedly according to a cron expression.
+
+### Q18. What is parallelism in a Job?
+
+Parallelism specifies the maximum number of Job Pods that can run simultaneously.
+
+### Q19. What is completions in a Job?
+
+Completions specifies how many successful task executions are required.
+
+### Q20. What is activeDeadlineSeconds?
+
+It specifies the maximum active duration allowed for a Job.
+
+---
+
+# PART 13: CLEANUP
+
+**Important:** Run cleanup only for resources created by this training. Do not delete namespaces or resources that contain other workloads.
+
+### ConfigMaps and Secrets
+
+```bash
+kubectl delete pod myvolconfig myenvconfig -n default
+kubectl delete pod myvolsecret secret-env-demo -n default
+kubectl delete configmap mymap
+kubectl delete secret mysecret
+```
+
+### Namespace resources
+
+```bash
+kubectl delete pod testpod -n dev
+kubectl delete namespace dev
+```
+
+Deleting a Namespace deletes the resources inside it. Make sure it is dedicated to this lab.
+
+### ResourceQuota and LimitRange
+
+These are already removed when their namespace is deleted. If you created them in another namespace:
+
+```bash
+kubectl delete resourcequota myquota -n dev
+kubectl delete limitrange cpu-limit-range -n dev
+kubectl delete limitrange mem-min-max-demo-lr -n dev
+```
+
+### HPA
+
+```bash
+kubectl delete hpa mydeploy
+kubectl delete deployment mydeploy
+```
+
+### Jobs and CronJobs
+
+```bash
+kubectl delete job testjob
+kubectl delete job parallel-job
+kubectl delete job timeout-job
+kubectl delete cronjob bhupi
+kubectl delete cronjob safe-cronjob
+```
+
+### Verify
+
+```bash
+kubectl get all -A
+```
+
+---
+
+# FINAL TRAINER SUMMARY
+
+| Topic | Real-time Purpose |
+|---|---|
+| ConfigMap | Store application configuration |
+| Secret | Store sensitive configuration |
+| Namespace | Separate teams and environments |
+| Resource Requests | Help scheduler select a suitable node |
+| Resource Limits | Control container resource consumption |
+| ResourceQuota | Control total namespace resource usage |
+| LimitRange | Set per-container or Pod resource constraints |
+| Metrics Server | Collect CPU and memory metrics |
+| HPA | Automatically scale Pod replicas |
+| Job | Execute finite tasks |
+| CronJob | Schedule recurring tasks |
+
+## Production DevOps Scenario
+
+Imagine an e-commerce application deployed on Kubernetes.
+
+1. ConfigMap stores application environment configuration.
+2. Secret stores database credentials.
+3. Namespace separates Development, QA and Production.
+4. ResourceQuota prevents one team from consuming all resources.
+5. LimitRange enforces CPU and memory defaults.
+6. Metrics Server provides resource metrics.
+7. HPA scales application replicas during high traffic.
+8. Jobs perform database migrations and batch processing.
+9. CronJobs perform scheduled backups and cleanup tasks.
+
+**Trainer's final explanation:**
+
+"In production Kubernetes environments, we should not hardcode application configuration or credentials inside container images. We use ConfigMaps and Secrets. We use Namespaces to organize workloads, ResourceQuota and LimitRange to control resource consumption, Metrics Server and HPA for autoscaling, and Jobs and CronJobs for batch and scheduled workloads. These concepts help us build scalable, manageable and reliable Kubernetes platforms."
