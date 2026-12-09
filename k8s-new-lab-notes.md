@@ -3570,3 +3570,1705 @@ kubectl config set-context --current --namespace=default
 **Trainer tip:** For each topic, first explain the concept, then create the YAML file, apply it, verify the output, intentionally introduce an error where appropriate, troubleshoot using `kubectl describe`, `kubectl logs`, and events, and finally explain the real-time production use case.
 
 This completes all 10 Kubernetes hands-on topics in one README file.
+===============================================================
+
+# Kubernetes Deployment Strategies – Trainer Notes and Hands-on Labs
+
+## Topics Covered
+
+1. What is Deployment Strategy?
+2. Rolling Update Deployment
+3. Kubernetes Rollouts
+4. Rollback Deployment
+5. Canary Deployment
+6. Blue-Green Deployment
+7. Rolling Update vs Canary vs Blue-Green
+8. Intentional Failure and Troubleshooting
+9. Real-time Production Scenarios
+10. Interview Questions
+
+---
+
+# 1. What is a Deployment Strategy?
+
+A Deployment Strategy describes how we release a new version of an application without unnecessarily interrupting users.
+
+### Real-time example
+
+Imagine we are maintaining an e-commerce application.
+
+Currently, customers are using:
+
+```text
+Application Version: v1
+```
+
+The development team has released a new version:
+
+```text
+Application Version: v2
+```
+
+Now the DevOps team needs to deploy v2 into Kubernetes.
+
+The important questions are:
+
+- How do we deploy the new version?
+- Will users experience downtime?
+- What happens if the new version has a bug?
+- How can we return to the previous version?
+- Can we test the new version with only a small percentage of users?
+
+Kubernetes supports different deployment approaches.
+
+### Main deployment strategies
+
+| Strategy | Explanation |
+|---|---|
+| Rolling Update | Gradually replaces old Pods with new Pods |
+| Recreate | Deletes old Pods before creating new Pods |
+| Canary | Releases the new version to a small portion of traffic first |
+| Blue-Green | Runs old and new environments separately and switches traffic |
+
+**Important:** Kubernetes Deployments support RollingUpdate and Recreate strategies directly. Canary and Blue-Green deployments are commonly implemented using Services, Ingress, service meshes, or progressive delivery tools.
+
+---
+
+# 2. Rolling Update Deployment
+
+## 2.1 What is a Rolling Update?
+
+A Rolling Update gradually replaces old application Pods with new application Pods.
+
+Instead of deleting all old Pods and creating all new Pods at once, Kubernetes updates them progressively.
+
+### Real-time example
+
+Assume our application has four replicas.
+
+Current version:
+
+```text
+Version: v1
+Replicas: 4
+```
+
+We want to deploy:
+
+```text
+Version: v2
+Replicas: 4
+```
+
+During the update, Kubernetes gradually replaces v1 Pods with v2 Pods.
+
+### Rolling Update diagram
+
+```text
+BEFORE DEPLOYMENT
+
+       Application v1
+
+       [Pod 1 - v1]
+       [Pod 2 - v1]
+       [Pod 3 - v1]
+       [Pod 4 - v1]
+
+
+DURING DEPLOYMENT
+
+       [Pod 1 - v2]
+       [Pod 2 - v1]
+       [Pod 3 - v1]
+       [Pod 4 - v1]
+
+       [Pod 1 - v2]
+       [Pod 2 - v2]
+       [Pod 3 - v1]
+       [Pod 4 - v1]
+
+
+AFTER DEPLOYMENT
+
+       Application v2
+
+       [Pod 1 - v2]
+       [Pod 2 - v2]
+       [Pod 3 - v2]
+       [Pod 4 - v2]
+```
+
+The exact replacement order depends on the Deployment configuration and available cluster resources.
+
+## 2.2 Create the First Deployment – Version 1
+
+Create a working directory:
+
+```bash
+mkdir kubernetes-deployment-strategies
+cd kubernetes-deployment-strategies
+```
+
+Create the YAML file:
+
+```bash
+vi rolling-deployment.yaml
+```
+
+### rolling-deployment.yaml
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rolling-demo
+
+spec:
+  replicas: 4
+
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 1
+
+  selector:
+    matchLabels:
+      app: rolling-demo
+
+  template:
+    metadata:
+      labels:
+        app: rolling-demo
+        version: v1
+
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.26
+          ports:
+            - containerPort: 80
+```
+
+**Trainer explanation:**
+
+- `replicas: 4` means Kubernetes should maintain four Pods.
+- `type: RollingUpdate` enables gradual replacement.
+- `maxSurge: 1` allows Kubernetes to create one additional Pod above the desired replica count during an update.
+- `maxUnavailable: 1` allows at most one desired replica to be unavailable during the rollout.
+- `image: nginx:1.26` is the initial application version for this demonstration.
+
+Apply:
+
+```bash
+kubectl apply -f rolling-deployment.yaml
+```
+
+Check Deployment:
+
+```bash
+kubectl get deployments
+```
+
+Check Pods:
+
+```bash
+kubectl get pods -o wide
+```
+
+Check ReplicaSets:
+
+```bash
+kubectl get replicasets
+```
+
+Check rollout status:
+
+```bash
+kubectl rollout status deployment/rolling-demo
+```
+
+## 2.3 Create a Service
+
+We need a Service to provide a stable endpoint for the application.
+
+Create:
+
+```bash
+vi rolling-service.yaml
+```
+
+### rolling-service.yaml
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: rolling-service
+
+spec:
+  type: NodePort
+
+  selector:
+    app: rolling-demo
+
+  ports:
+    - port: 80
+      targetPort: 80
+      nodePort: 30081
+      protocol: TCP
+```
+
+Apply:
+
+```bash
+kubectl apply -f rolling-service.yaml
+```
+
+Check:
+
+```bash
+kubectl get services
+```
+
+## 2.4 Update Version 1 to Version 2
+
+Now the development team has released a new version.
+
+We need to update the container image.
+
+Run:
+
+```bash
+kubectl set image deployment/rolling-demo nginx=nginx:1.27
+```
+
+**Note:** The version tags here are used to demonstrate Kubernetes rollout mechanics. In a real project, use an approved and tested application image tag or immutable image digest.
+
+Watch the Pods:
+
+```bash
+kubectl get pods -w
+```
+
+Check rollout status:
+
+```bash
+kubectl rollout status deployment/rolling-demo
+```
+
+Check Deployment:
+
+```bash
+kubectl get deployment rolling-demo
+```
+
+Check ReplicaSets:
+
+```bash
+kubectl get rs
+```
+
+Kubernetes creates a new ReplicaSet for the updated Pod template and gradually replaces the previous Pods.
+
+## 2.5 Check Deployment History
+
+```bash
+kubectl rollout history deployment/rolling-demo
+```
+
+View a particular revision:
+
+```bash
+kubectl rollout history deployment/rolling-demo --revision=2
+```
+
+The revision number depends on the number of changes made to the Deployment.
+
+## 2.6 Observe Rolling Update Behavior
+
+Run:
+
+```bash
+kubectl get pods -w
+```
+
+In another terminal:
+
+```bash
+kubectl describe deployment rolling-demo
+```
+
+Look at the Deployment events.
+
+You may see events related to:
+
+- Scaling up the new ReplicaSet.
+- Scaling down the old ReplicaSet.
+- Successful rollout completion.
+
+### Important Rolling Update settings
+
+| Setting | Meaning |
+|---|---|
+| maxSurge | Maximum additional Pods allowed above the desired replica count |
+| maxUnavailable | Maximum number of desired replicas allowed to be unavailable during an update |
+
+For example:
+
+```yaml
+replicas: 4
+
+rollingUpdate:
+  maxSurge: 1
+  maxUnavailable: 1
+```
+
+Kubernetes can temporarily run up to five Pods and can have at most one of the four desired replicas unavailable during the rollout.
+
+---
+
+# 3. Kubernetes Rollouts
+
+## 3.1 What is a Rollout?
+
+A rollout is the process of updating a Deployment to a new version.
+
+Whenever we change the Pod template, Kubernetes creates a new ReplicaSet and starts a rollout.
+
+Examples of Pod template changes:
+
+- Updating a container image.
+- Changing environment variables.
+- Changing container commands.
+- Updating resource requests and limits.
+- Changing labels or annotations inside the Pod template.
+
+### Important commands
+
+Check rollout status:
+
+```bash
+kubectl rollout status deployment/rolling-demo
+```
+
+Check rollout history:
+
+```bash
+kubectl rollout history deployment/rolling-demo
+```
+
+Check a specific revision:
+
+```bash
+kubectl rollout history deployment/rolling-demo --revision=2
+```
+
+Pause a rollout:
+
+```bash
+kubectl rollout pause deployment/rolling-demo
+```
+
+Resume a rollout:
+
+```bash
+kubectl rollout resume deployment/rolling-demo
+```
+
+Undo the previous rollout:
+
+```bash
+kubectl rollout undo deployment/rolling-demo
+```
+
+Watch the Pods:
+
+```bash
+kubectl get pods -w
+```
+
+### Real-time example
+
+Imagine the DevOps team deploys a new application version.
+
+During deployment, the team wants to check whether the application is healthy before continuing with additional changes.
+
+The team can pause the Deployment, inspect it, and then resume it.
+
+**Important:** Pausing a Deployment stops further rollout progress. It does not automatically perform application testing or health validation.
+
+---
+
+# 4. Rollback Deployment
+
+## 4.1 What is a Rollback?
+
+Rollback means returning to a previously working application version.
+
+### Real-time production scenario
+
+Imagine:
+
+```text
+Current Application: v1
+New Application: v2
+```
+
+The DevOps team deploys v2.
+
+After deployment:
+
+- The application starts returning HTTP 500 errors.
+- Users cannot complete payments.
+- The production team detects the issue.
+
+The team decides to restore the previous working version.
+
+This is called a rollback.
+
+## 4.2 Demonstrate Rollback
+
+Check current image:
+
+```bash
+kubectl get deployment rolling-demo -o jsonpath='{.spec.template.spec.containers[0].image}'
+```
+
+Check history:
+
+```bash
+kubectl rollout history deployment/rolling-demo
+```
+
+Assume the new version is causing problems.
+
+Run:
+
+```bash
+kubectl rollout undo deployment/rolling-demo
+```
+
+Check rollout:
+
+```bash
+kubectl rollout status deployment/rolling-demo
+```
+
+Check image:
+
+```bash
+kubectl get deployment rolling-demo -o jsonpath='{.spec.template.spec.containers[0].image}'
+```
+
+Check history again:
+
+```bash
+kubectl rollout history deployment/rolling-demo
+```
+
+## 4.3 Rollback to a Specific Revision
+
+First check history:
+
+```bash
+kubectl rollout history deployment/rolling-demo
+```
+
+Suppose the previous working revision is revision 1.
+
+Run:
+
+```bash
+kubectl rollout undo deployment/rolling-demo --to-revision=1
+```
+
+Check:
+
+```bash
+kubectl rollout status deployment/rolling-demo
+```
+
+**Important:** Revision numbers depend on the Deployment's rollout history. Do not assume revision 1 is always the previous working version.
+
+## 4.4 Rollback Diagram
+
+```text
+         Deployment History
+
+         Revision 1
+         Application v1
+              |
+              |
+              v
+         Revision 2
+         Application v2
+              |
+              |
+         Production Error
+              |
+              |
+              v
+       kubectl rollout undo
+              |
+              |
+              v
+         Previous Revision
+         Application v1
+```
+
+### Important points
+
+- Rollback does not reverse database schema changes.
+- Rollback does not automatically restore external dependencies.
+- Kubernetes rollout history is not a permanent release archive.
+- Keep application images available and use reliable image tags or digests.
+- In GitOps environments, reconcile the Git configuration too. Otherwise, the GitOps controller may apply the undesired version again.
+
+---
+
+# 5. Canary Deployment
+
+## 5.1 What is Canary Deployment?
+
+Canary Deployment means releasing a new application version to a small portion of traffic first.
+
+If the new version works correctly, we gradually increase the traffic going to it.
+
+If the new version has problems, we can stop the rollout and return traffic to the stable version.
+
+### Real-time production example
+
+Imagine an e-commerce application receives 10,000 customer requests.
+
+The production version is:
+
+```text
+Application v1
+```
+
+The development team has released:
+
+```text
+Application v2
+```
+
+Instead of sending all customers to v2, we initially expose only a small portion of traffic to v2.
+
+For example:
+
+```text
+90% traffic → v1
+10% traffic → v2
+```
+
+After successful testing:
+
+```text
+50% traffic → v1
+50% traffic → v2
+```
+
+Finally:
+
+```text
+100% traffic → v2
+```
+
+**Important:** These percentages are conceptual traffic targets. A standard Kubernetes Service does not provide native weighted traffic splitting.
+
+For precise percentage-based traffic splitting, use an Ingress controller that supports weighting, a service mesh such as Istio, or a progressive delivery controller such as Argo Rollouts.
+
+## 5.2 Canary Architecture
+
+```text
+                    Users
+                      |
+                      |
+                      v
+                Traffic Router
+                      |
+              -----------------
+              |               |
+              v               v
+         Stable v1        Canary v2
+         90% traffic      10% traffic
+              |               |
+          ----------      ----------
+          |        |      |        |
+          v        v      v        v
+        Pod 1    Pod 2  Pod 1    Pod 2
+```
+
+## 5.3 Simple Canary Demonstration Using Kubernetes Services
+
+In this lab, we will demonstrate the basic Canary concept by using two Deployments and two Services.
+
+We will use a stable application and a canary application.
+
+**Lab limitation:** The two Services demonstrate version isolation and separate access. They do not automatically split one shared user traffic stream by percentage.
+
+### Step 1: Create Stable Deployment
+
+Create:
+
+```bash
+vi canary-stable.yaml
+```
+
+### canary-stable.yaml
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-stable
+
+spec:
+  replicas: 3
+
+  selector:
+    matchLabels:
+      app: canary-demo
+      version: stable
+
+  template:
+    metadata:
+      labels:
+        app: canary-demo
+        version: stable
+
+    spec:
+      containers:
+        - name: app
+          image: nginx:stable
+
+          ports:
+            - containerPort: 80
+
+          command:
+            - /bin/sh
+            - -c
+            - |
+              echo "Stable Application Version v1" > /usr/share/nginx/html/index.html
+              exec nginx -g 'daemon off;'
+```
+
+Apply:
+
+```bash
+kubectl apply -f canary-stable.yaml
+```
+
+Check:
+
+```bash
+kubectl get pods -l version=stable
+```
+
+### Step 2: Create Canary Deployment
+
+Create:
+
+```bash
+vi canary-new.yaml
+```
+
+### canary-new.yaml
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-canary
+
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: canary-demo
+      version: canary
+
+  template:
+    metadata:
+      labels:
+        app: canary-demo
+        version: canary
+
+    spec:
+      containers:
+        - name: app
+          image: nginx:stable
+
+          ports:
+            - containerPort: 80
+
+          command:
+            - /bin/sh
+            - -c
+            - |
+              echo "Canary Application Version v2" > /usr/share/nginx/html/index.html
+              exec nginx -g 'daemon off;'
+```
+
+Apply:
+
+```bash
+kubectl apply -f canary-new.yaml
+```
+
+Check:
+
+```bash
+kubectl get pods -l app=canary-demo
+```
+
+We should have:
+
+```text
+3 Stable Pods
+1 Canary Pod
+```
+
+### Step 3: Create Stable Service
+
+Create:
+
+```bash
+vi stable-service.yaml
+```
+
+### stable-service.yaml
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: stable-service
+
+spec:
+  selector:
+    app: canary-demo
+    version: stable
+
+  ports:
+    - port: 80
+      targetPort: 80
+```
+
+Apply:
+
+```bash
+kubectl apply -f stable-service.yaml
+```
+
+### Step 4: Create Canary Service
+
+Create:
+
+```bash
+vi canary-service.yaml
+```
+
+### canary-service.yaml
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: canary-service
+
+spec:
+  selector:
+    app: canary-demo
+    version: canary
+
+  ports:
+    - port: 80
+      targetPort: 80
+```
+
+Apply:
+
+```bash
+kubectl apply -f canary-service.yaml
+```
+
+Check Services:
+
+```bash
+kubectl get services
+```
+
+### Step 5: Test Stable and Canary Versions
+
+Create a temporary test Pod:
+
+```bash
+kubectl run canary-test \
+  --image=curlimages/curl \
+  --restart=Never \
+  --command -- sleep 3600
+```
+
+Test stable version:
+
+```bash
+kubectl exec canary-test -- curl -s http://stable-service
+```
+
+Expected output:
+
+```text
+Stable Application Version v1
+```
+
+Test canary version:
+
+```bash
+kubectl exec canary-test -- curl -s http://canary-service
+```
+
+Expected output:
+
+```text
+Canary Application Version v2
+```
+
+We have successfully separated the stable and canary versions.
+
+### Step 6: Promote Canary Version
+
+After validating the canary application:
+
+1. Increase the canary Deployment replicas.
+2. Test the canary application.
+3. Update the main traffic routing configuration to send users to the new version.
+4. Reduce or remove the old stable Deployment after successful validation.
+
+For example:
+
+```bash
+kubectl scale deployment app-canary --replicas=3
+```
+
+Check:
+
+```bash
+kubectl get pods -l app=canary-demo
+```
+
+For a simple lab promotion, change the stable Service selector to the canary version:
+
+```bash
+kubectl patch service stable-service \
+  -p '{"spec":{"selector":{"app":"canary-demo","version":"canary"}}}'
+```
+
+Test again:
+
+```bash
+kubectl exec canary-test -- curl -s http://stable-service
+```
+
+Expected output:
+
+```text
+Canary Application Version v2
+```
+
+The main Service now selects the canary Pods.
+
+**Production note:** This is a simple selector-switch demonstration, not a percentage-based canary release. For a true gradual traffic rollout, use weighted routing through a supported traffic management solution.
+
+## 5.4 How to Implement True Percentage-Based Canary
+
+Common approaches:
+
+| Tool | Capability |
+|---|---|
+| NGINX Ingress with supported canary features | Weighted traffic routing |
+| Istio | Traffic splitting and advanced traffic policies |
+| Argo Rollouts | Progressive delivery with canary steps and analysis |
+| Gateway API implementations | Traffic routing, depending on implementation support |
+
+### Example Canary release plan
+
+```text
+Step 1: Deploy v2
+        |
+        v
+Step 2: Send 5% traffic to v2
+        |
+        v
+Step 3: Monitor errors and latency
+        |
+        v
+Step 4: Increase to 25%
+        |
+        v
+Step 5: Increase to 50%
+        |
+        v
+Step 6: Send 100% traffic to v2
+```
+
+If the canary version fails health checks or performance validation, stop the promotion and route traffic back to the stable version.
+
+---
+
+# 6. Blue-Green Deployment
+
+## 6.1 What is Blue-Green Deployment?
+
+Blue-Green Deployment means maintaining two separate application environments.
+
+- Blue = Current production version.
+- Green = New application version.
+
+We deploy and test the new version in the Green environment while users continue using Blue.
+
+After validation, we switch the Service or traffic router from Blue to Green.
+
+### Real-time production example
+
+An e-commerce website is currently running:
+
+```text
+Blue Environment
+Application v1
+```
+
+The DevOps team wants to deploy:
+
+```text
+Green Environment
+Application v2
+```
+
+The new application is deployed and tested without changing the existing production traffic.
+
+Once testing is successful, the team switches traffic to Green.
+
+### Blue-Green architecture
+
+```text
+                  Users
+                    |
+                    v
+              Main Service
+                    |
+             Current selector
+                    |
+             ----------------
+             |              |
+             v              v
+        BLUE ENVIRONMENT
+        Application v1
+        [Pod 1] [Pod 2]
+
+
+       GREEN ENVIRONMENT
+       Application v2
+       [Pod 1] [Pod 2]
+
+       Not receiving main
+       production traffic yet
+```
+
+After switching:
+
+```text
+                  Users
+                    |
+                    v
+              Main Service
+                    |
+             Updated selector
+                    |
+                    v
+             GREEN ENVIRONMENT
+             Application v2
+             [Pod 1] [Pod 2]
+
+
+        BLUE ENVIRONMENT
+        Application v1
+        [Pod 1] [Pod 2]
+
+        Available for rollback
+        while kept running
+```
+
+## 6.2 Create Blue Deployment
+
+Create:
+
+```bash
+vi blue-deployment.yaml
+```
+
+### blue-deployment.yaml
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blue-deployment
+
+spec:
+  replicas: 2
+
+  selector:
+    matchLabels:
+      app: blue-green-demo
+      version: blue
+
+  template:
+    metadata:
+      labels:
+        app: blue-green-demo
+        version: blue
+
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:stable
+
+          ports:
+            - containerPort: 80
+
+          command:
+            - /bin/sh
+            - -c
+            - |
+              echo "BLUE - Application Version v1" > /usr/share/nginx/html/index.html
+              exec nginx -g 'daemon off;'
+```
+
+Apply:
+
+```bash
+kubectl apply -f blue-deployment.yaml
+```
+
+Check:
+
+```bash
+kubectl get pods -l version=blue
+```
+
+## 6.3 Create Green Deployment
+
+Create:
+
+```bash
+vi green-deployment.yaml
+```
+
+### green-deployment.yaml
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: green-deployment
+
+spec:
+  replicas: 2
+
+  selector:
+    matchLabels:
+      app: blue-green-demo
+      version: green
+
+  template:
+    metadata:
+      labels:
+        app: blue-green-demo
+        version: green
+
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:stable
+
+          ports:
+            - containerPort: 80
+
+          command:
+            - /bin/sh
+            - -c
+            - |
+              echo "GREEN - Application Version v2" > /usr/share/nginx/html/index.html
+              exec nginx -g 'daemon off;'
+```
+
+Apply:
+
+```bash
+kubectl apply -f green-deployment.yaml
+```
+
+Check:
+
+```bash
+kubectl get pods -l app=blue-green-demo
+```
+
+We should now have:
+
+```text
+2 Blue Pods
+2 Green Pods
+```
+
+## 6.4 Create the Main Production Service
+
+Initially, the Service must select the Blue environment.
+
+Create:
+
+```bash
+vi production-service.yaml
+```
+
+### production-service.yaml
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: production-service
+
+spec:
+  type: NodePort
+
+  selector:
+    app: blue-green-demo
+    version: blue
+
+  ports:
+    - port: 80
+      targetPort: 80
+      nodePort: 30082
+      protocol: TCP
+```
+
+Apply:
+
+```bash
+kubectl apply -f production-service.yaml
+```
+
+Check:
+
+```bash
+kubectl get service production-service
+```
+
+Check endpoints:
+
+```bash
+kubectl get endpoints production-service
+```
+
+The endpoints should point to the Blue Pods.
+
+## 6.5 Test the Blue Environment
+
+Create a temporary test Pod:
+
+```bash
+kubectl run bluegreen-test \
+  --image=curlimages/curl \
+  --restart=Never \
+  --command -- sleep 3600
+```
+
+Test production Service:
+
+```bash
+kubectl exec bluegreen-test -- curl -s http://production-service
+```
+
+Expected output:
+
+```text
+BLUE - Application Version v1
+```
+
+At this point, Blue is serving production traffic.
+
+## 6.6 Test Green Before Switching
+
+We can access Green directly through a temporary test Service.
+
+Create:
+
+```bash
+vi green-test-service.yaml
+```
+
+### green-test-service.yaml
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: green-test-service
+
+spec:
+  selector:
+    app: blue-green-demo
+    version: green
+
+  ports:
+    - port: 80
+      targetPort: 80
+```
+
+Apply:
+
+```bash
+kubectl apply -f green-test-service.yaml
+```
+
+Test:
+
+```bash
+kubectl exec bluegreen-test -- curl -s http://green-test-service
+```
+
+Expected output:
+
+```text
+GREEN - Application Version v2
+```
+
+The team can validate Green without changing the production Service.
+
+## 6.7 Switch Production Traffic from Blue to Green
+
+After testing Green successfully, change the production Service selector.
+
+Run:
+
+```bash
+kubectl patch service production-service \
+  -p '{"spec":{"selector":{"app":"blue-green-demo","version":"green"}}}'
+```
+
+Check Service:
+
+```bash
+kubectl describe service production-service
+```
+
+Check endpoints:
+
+```bash
+kubectl get endpoints production-service
+```
+
+Test again:
+
+```bash
+kubectl exec bluegreen-test -- curl -s http://production-service
+```
+
+Expected output:
+
+```text
+GREEN - Application Version v2
+```
+
+<badge color="success">Green is now serving production traffic</badge>
+
+## 6.8 Rollback from Green to Blue
+
+Suppose Green has an application issue after switching.
+
+We can immediately change the Service selector back to Blue.
+
+Run:
+
+```bash
+kubectl patch service production-service \
+  -p '{"spec":{"selector":{"app":"blue-green-demo","version":"blue"}}}'
+```
+
+Test:
+
+```bash
+kubectl exec bluegreen-test -- curl -s http://production-service
+```
+
+Expected output:
+
+```text
+BLUE - Application Version v1
+```
+
+This is the main advantage of Blue-Green deployment: if the previous environment is still healthy and available, traffic can be switched back quickly.
+
+### Important production considerations
+
+- Blue and Green should be compatible with the same production data and dependencies.
+- Database migrations need special planning.
+- Avoid destructive database changes before the rollback window closes.
+- Keep the previous environment running until the new release is validated.
+- Switching a Kubernetes Service selector changes which Pods receive new traffic; existing connections may continue briefly.
+- Blue-Green can require additional compute capacity because both environments run at the same time.
+
+---
+
+# 7. Rolling Update vs Canary vs Blue-Green
+
+| Feature | Rolling Update | Canary | Blue-Green |
+|---|---|---|---|
+| Deployment approach | Gradually replaces Pods | Releases to a small portion of traffic first | Runs two environments |
+| Old version | Gradually removed | Kept during validation | Kept available after switch |
+| New version | Gradually introduced | Introduced to selected traffic | Fully deployed before traffic switch |
+| Traffic control | Usually through the same Service | Weighted traffic routing or policy | Switch Service or router |
+| Rollback | Rollout undo or redeployment | Stop promotion and route traffic back | Switch traffic to previous environment |
+| Resource usage | Usually moderate | Depends on canary size | Usually higher |
+| Best use case | Standard application updates | Risk-controlled progressive release | Fast environment switch |
+
+### Simple explanation for students
+
+**Rolling Update:** Replace old Pods gradually.
+
+**Canary:** Give the new version a small amount of traffic first.
+
+**Blue-Green:** Prepare a complete new environment, test it, and switch traffic.
+
+---
+
+# 8. Intentional Failure and Troubleshooting
+
+## Lab 1: Deploy a Bad Image
+
+Update the rolling Deployment with a wrong image tag:
+
+```bash
+kubectl set image deployment/rolling-demo nginx=nginx:wrong-tag
+```
+
+Check:
+
+```bash
+kubectl get pods
+```
+
+Check rollout:
+
+```bash
+kubectl rollout status deployment/rolling-demo
+```
+
+The rollout may fail to complete because the new Pods cannot pull the image.
+
+Describe a failing Pod:
+
+```bash
+kubectl describe pod POD_NAME
+```
+
+Look for:
+
+```text
+ErrImagePull
+ImagePullBackOff
+```
+
+### Fix
+
+Roll back:
+
+```bash
+kubectl rollout undo deployment/rolling-demo
+```
+
+Validate:
+
+```bash
+kubectl rollout status deployment/rolling-demo
+```
+
+Check Pods:
+
+```bash
+kubectl get pods
+```
+
+## Lab 2: Application Starts but Fails Health Checks
+
+A new application version may start but fail its readiness or liveness checks.
+
+Troubleshoot:
+
+```bash
+kubectl describe pod POD_NAME
+```
+
+```bash
+kubectl logs POD_NAME
+```
+
+```bash
+kubectl get events --sort-by=.metadata.creationTimestamp
+```
+
+Possible causes:
+
+- Wrong health endpoint.
+- Incorrect container port.
+- Application startup delay.
+- Dependency failure.
+- Application configuration problem.
+
+## Lab 3: Service Does Not Send Traffic to Pods
+
+Check Service:
+
+```bash
+kubectl get service production-service
+```
+
+Check endpoints:
+
+```bash
+kubectl get endpoints production-service
+```
+
+If no endpoints are present, inspect the selector:
+
+```bash
+kubectl describe service production-service
+```
+
+Check Pod labels:
+
+```bash
+kubectl get pods --show-labels
+```
+
+**Common mistake:** The Service selector does not match the Pod labels.
+
+For example, Service:
+
+```yaml
+selector:
+  app: blue-green-demo
+  version: green
+```
+
+Pod:
+
+```yaml
+labels:
+  app: blue-green-demo
+  version: blue
+```
+
+These do not match. Therefore, the Service will not select that Pod.
+
+---
+
+# 9. Real-time Production Scenarios
+
+## Scenario 1: Normal application release
+
+The team releases a new version of a web application.
+
+The application has multiple replicas, and the team wants Kubernetes to replace old Pods gradually.
+
+**Recommended approach:** Rolling Update.
+
+## Scenario 2: High-risk payment application release
+
+The team has developed a new payment service version.
+
+The team wants to test it with a small amount of real traffic before making it available to everyone.
+
+**Recommended approach:** Canary Deployment with proper traffic splitting, monitoring, and rollback controls.
+
+## Scenario 3: Large application release with fast traffic switching
+
+The team wants to deploy a complete new environment, test it separately, and switch production traffic only after validation.
+
+**Recommended approach:** Blue-Green Deployment.
+
+## Scenario 4: New release causes production errors
+
+The application was updated, but the new version is failing.
+
+**Possible action:** Stop the rollout and use `kubectl rollout undo` if the Deployment's previous ReplicaSet is suitable.
+
+## Scenario 5: Database schema changed during release
+
+The team deployed a new application version and changed database columns.
+
+The new application fails, so the team wants to roll back.
+
+**Important:** A Kubernetes rollback only changes the application workload. It does not undo database schema changes. Database migrations should be designed to support safe application upgrades and rollbacks.
+
+---
+
+# 10. Interview Questions and Answers
+
+## 1. What is a Rolling Update?
+
+A Rolling Update gradually replaces old application Pods with new Pods without intentionally taking the entire application offline.
+
+## 2. What is a Kubernetes Rollout?
+
+A rollout is the process of updating a Deployment's Pod template and replacing the old ReplicaSet with a new ReplicaSet.
+
+## 3. What is Rollback?
+
+Rollback means returning to a previously deployed application revision.
+
+## 4. Which command is used to check rollout status?
+
+```bash
+kubectl rollout status deployment/DEPLOYMENT_NAME
+```
+
+## 5. Which command is used to check rollout history?
+
+```bash
+kubectl rollout history deployment/DEPLOYMENT_NAME
+```
+
+## 6. Which command is used to roll back a Deployment?
+
+```bash
+kubectl rollout undo deployment/DEPLOYMENT_NAME
+```
+
+## 7. What is maxSurge?
+
+`maxSurge` controls how many additional Pods can be created above the desired replica count during a Rolling Update.
+
+## 8. What is maxUnavailable?
+
+`maxUnavailable` controls how many desired replicas can be unavailable during a Rolling Update.
+
+## 9. What is Canary Deployment?
+
+Canary Deployment releases a new version to a small portion of traffic first. If it works correctly, the team gradually increases the traffic.
+
+## 10. Does a standard Kubernetes Service support weighted traffic splitting?
+
+No. A standard Kubernetes Service selects matching Pods but does not provide native percentage-based traffic splitting. A traffic management tool or controller is needed.
+
+## 11. What is Blue-Green Deployment?
+
+Blue-Green Deployment maintains two separate environments. The new environment is tested before production traffic is switched to it.
+
+## 12. What is the main advantage of Blue-Green Deployment?
+
+It allows fast traffic switching back to the previous environment if the new environment has problems, provided the old environment is still available and compatible.
+
+## 13. What is the difference between Canary and Blue-Green?
+
+Canary gradually exposes a small portion of traffic to a new version. Blue-Green prepares a separate complete environment and switches traffic from the old environment to the new one.
+
+## 14. Can we perform Blue-Green deployment using Kubernetes Services?
+
+Yes. We can run two Deployments with different version labels and change the Service selector to switch traffic.
+
+## 15. Can we perform Canary deployment using Kubernetes?
+
+Yes. We can run stable and canary Deployments. For weighted traffic splitting, we generally use an Ingress controller, service mesh, or progressive delivery controller.
+
+## 16. What is the difference between Deployment and ReplicaSet?
+
+A Deployment manages ReplicaSets and provides features such as rolling updates and rollback history. A ReplicaSet maintains the desired number of matching Pods.
+
+## 17. What happens if the new version has an incorrect image?
+
+The new Pods may enter `ImagePullBackOff` or `ErrImagePull`. The rollout may fail to complete, and the team can investigate and roll back.
+
+## 18. Does `kubectl rollout undo` roll back database changes?
+
+No. It rolls back the Kubernetes Deployment's Pod template to a previous revision. Database changes need a separate migration or recovery strategy.
+
+---
+
+# 11. Cleanup
+
+Delete the Rolling Update resources:
+
+```bash
+kubectl delete -f rolling-service.yaml --ignore-not-found
+kubectl delete -f rolling-deployment.yaml --ignore-not-found
+```
+
+Delete Canary resources:
+
+```bash
+kubectl delete -f stable-service.yaml --ignore-not-found
+kubectl delete -f canary-service.yaml --ignore-not-found
+kubectl delete -f canary-stable.yaml --ignore-not-found
+kubectl delete -f canary-new.yaml --ignore-not-found
+```
+
+Delete Blue-Green resources:
+
+```bash
+kubectl delete -f production-service.yaml --ignore-not-found
+kubectl delete -f green-test-service.yaml --ignore-not-found
+kubectl delete -f blue-deployment.yaml --ignore-not-found
+kubectl delete -f green-deployment.yaml --ignore-not-found
+```
+
+Delete temporary test Pods:
+
+```bash
+kubectl delete pod canary-test bluegreen-test --ignore-not-found
+```
+
+Verify:
+
+```bash
+kubectl get all
+```
+
+---
+
+# 12. Final Trainer Summary
+
+| Topic | What students should remember |
+|---|---|
+| Rolling Update | Gradually replaces old Pods with new Pods |
+| Rollout | Tracks the Deployment update process |
+| Rollback | Returns to a previous Deployment revision |
+| Canary | Sends a small portion of traffic to the new version first |
+| Blue-Green | Switches traffic between two separate environments |
+| maxSurge | Controls extra Pods during a Rolling Update |
+| maxUnavailable | Controls unavailable replicas during a Rolling Update |
+| Service selector | Determines which Pods receive Service traffic |
+| ReplicaSet | Maintains the desired number of matching Pods |
+
+## Recommended teaching sequence
+
+1. Create a Deployment with four replicas.
+2. Perform a Rolling Update.
+3. Watch Pod replacement using `kubectl get pods -w`.
+4. Check Deployment revision history.
+5. Perform a rollback.
+6. Deploy stable and canary versions separately.
+7. Test each version through its Service.
+8. Explain how weighted traffic splitting works in production.
+9. Create Blue and Green Deployments.
+10. Switch the production Service from Blue to Green.
+11. Simulate a failure and switch back to Blue.
+12. Ask students to explain the difference between all three strategies.
+
+**Trainer's final interview explanation:**
+
+"In Kubernetes, we use Rolling Updates for gradual application replacement, Canary Deployments to validate a new release with limited traffic, and Blue-Green Deployments to prepare a separate environment and switch production traffic after validation. We use rollout history and rollback commands to recover from unsuccessful Deployment updates."
