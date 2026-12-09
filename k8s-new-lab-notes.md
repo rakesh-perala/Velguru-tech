@@ -5272,3 +5272,2268 @@ kubectl get all
 **Trainer's final interview explanation:**
 
 "In Kubernetes, we use Rolling Updates for gradual application replacement, Canary Deployments to validate a new release with limited traffic, and Blue-Green Deployments to prepare a separate environment and switch production traffic after validation. We use rollout history and rollback commands to recover from unsuccessful Deployment updates."
+===================================
+
+# Kubernetes kubectl CLI Commands – Complete Trainer Notes
+
+## 1. Introduction to kubectl
+
+### What is kubectl?
+
+`kubectl` is the command-line tool used to communicate with the Kubernetes API Server.
+
+Using kubectl, DevOps Engineers can:
+
+- Create Pods and Deployments.
+- Update container images.
+- Add or remove labels.
+- Scale applications.
+- Expose applications using Services.
+- Check logs.
+- Troubleshoot application failures.
+- Manage ConfigMaps and Secrets.
+- Manage namespaces and storage.
+- Perform rollbacks.
+- Delete Kubernetes resources.
+
+### Kubernetes architecture
+
+```text
+             DevOps Engineer
+                    |
+                    |
+                    v
+                 kubectl
+                    |
+                    |
+                    v
+             Kubernetes API Server
+                    |
+          -------------------------
+          |           |           |
+          v           v           v
+       Scheduler  Controller   etcd
+                   Manager
+          |
+          v
+       Worker Nodes
+          |
+          v
+       Pods / Containers
+```
+
+### Basic kubectl syntax
+
+```bash
+kubectl COMMAND RESOURCE NAME OPTIONS
+```
+
+Example:
+
+```bash
+kubectl get pods
+```
+
+Explanation:
+
+- `kubectl` – Kubernetes command-line tool.
+- `get` – Operation to retrieve resources.
+- `pods` – Resource type.
+
+---
+
+# 2. Cluster Information Commands
+
+## 2.1 Check kubectl version
+
+```bash
+kubectl version --client
+```
+
+Displays the installed kubectl client version.
+
+To check client and server versions:
+
+```bash
+kubectl version
+```
+
+## 2.2 Check cluster information
+
+```bash
+kubectl cluster-info
+```
+
+Displays the Kubernetes control-plane endpoint and other cluster information.
+
+## 2.3 Check nodes
+
+```bash
+kubectl get nodes
+```
+
+Displays all nodes in the cluster.
+
+```bash
+kubectl get nodes -o wide
+```
+
+Displays additional information such as node IPs and operating system details.
+
+## 2.4 Describe a node
+
+```bash
+kubectl describe node NODE_NAME
+```
+
+Displays detailed node information, including:
+
+- Labels
+- Conditions
+- Capacity
+- Allocatable resources
+- Running Pods
+- Events
+
+## 2.5 Check API resources
+
+```bash
+kubectl api-resources
+```
+
+Lists the resource types supported by the API server.
+
+```bash
+kubectl api-resources --namespaced=true
+```
+
+Lists namespaced resources.
+
+```bash
+kubectl api-resources --namespaced=false
+```
+
+Lists cluster-scoped resources.
+
+## 2.6 Check API versions
+
+```bash
+kubectl api-versions
+```
+
+Displays the API groups and versions available in the cluster.
+
+---
+
+# 3. Basic Resource Management Commands
+
+## 3.1 Get resources
+
+```bash
+kubectl get pods
+```
+
+Get Deployments:
+
+```bash
+kubectl get deployments
+```
+
+Get Services:
+
+```bash
+kubectl get services
+```
+
+Get ReplicaSets:
+
+```bash
+kubectl get replicasets
+```
+
+Get ConfigMaps:
+
+```bash
+kubectl get configmaps
+```
+
+Get Secrets:
+
+```bash
+kubectl get secrets
+```
+
+Get Persistent Volumes:
+
+```bash
+kubectl get pv
+```
+
+Get Persistent Volume Claims:
+
+```bash
+kubectl get pvc
+```
+
+Get StatefulSets:
+
+```bash
+kubectl get statefulsets
+```
+
+Get DaemonSets:
+
+```bash
+kubectl get daemonsets
+```
+
+Get Jobs:
+
+```bash
+kubectl get jobs
+```
+
+Get CronJobs:
+
+```bash
+kubectl get cronjobs
+```
+
+## 3.2 Get all common resources
+
+```bash
+kubectl get all
+```
+
+Displays common resources in the current namespace.
+
+Important: `kubectl get all` does not literally show every Kubernetes resource. For example, it does not include every Secret, ConfigMap, PV, or PVC.
+
+## 3.3 Get resources in all namespaces
+
+```bash
+kubectl get pods -A
+```
+
+Equivalent:
+
+```bash
+kubectl get pods --all-namespaces
+```
+
+Get all common resources across namespaces:
+
+```bash
+kubectl get all -A
+```
+
+## 3.4 Get resources in a particular namespace
+
+```bash
+kubectl get pods -n development
+```
+
+```bash
+kubectl get deployments -n development
+```
+
+```bash
+kubectl get services -n development
+```
+
+## 3.5 Get detailed output
+
+```bash
+kubectl get pods -o wide
+```
+
+```bash
+kubectl get pods -o yaml
+```
+
+```bash
+kubectl get pods -o json
+```
+
+### Output format explanation
+
+| Option | Purpose |
+|---|---|
+| `-o wide` | Additional columns |
+| `-o yaml` | Complete YAML representation |
+| `-o json` | JSON representation |
+| `-o name` | Resource names with resource type |
+| `-o custom-columns` | Custom table columns |
+
+Example:
+
+```bash
+kubectl get pods -o custom-columns=NAME:.metadata.name,STATUS:.status.phase,IP:.status.podIP
+```
+
+## 3.6 Watch resource changes
+
+```bash
+kubectl get pods -w
+```
+
+Watch Deployments:
+
+```bash
+kubectl get deployments -w
+```
+
+Watch nodes:
+
+```bash
+kubectl get nodes -w
+```
+
+`-w` means watch. It continuously displays changes until you stop it with `Ctrl+C`.
+
+---
+
+# 4. Create Resources Directly from CLI
+
+## 4.1 Create a Pod using kubectl run
+
+```bash
+kubectl run nginx-pod --image=nginx
+```
+
+Explanation:
+
+- `run` creates a Pod.
+- `nginx-pod` is the Pod name.
+- `--image=nginx` specifies the container image.
+
+Check:
+
+```bash
+kubectl get pods
+```
+
+Create a Pod with a specific image tag:
+
+```bash
+kubectl run nginx-pod --image=nginx:stable
+```
+
+Create a Pod in a namespace:
+
+```bash
+kubectl run nginx-pod --image=nginx --namespace=development
+```
+
+Create a Pod with a label:
+
+```bash
+kubectl run nginx-pod --image=nginx --labels="app=frontend"
+```
+
+Create a Pod with multiple labels:
+
+```bash
+kubectl run nginx-pod --image=nginx --labels="app=frontend,env=dev,team=platform"
+```
+
+Create a Pod with a container port declaration:
+
+```bash
+kubectl run nginx-pod --image=nginx --port=80
+```
+
+Create a Pod with environment variables:
+
+```bash
+kubectl run app-pod --image=busybox:1.36 --env="APP_ENV=development" --command -- sleep 3600
+```
+
+Create an interactive temporary Pod:
+
+```bash
+kubectl run test-pod --image=busybox:1.36 -it --rm -- sh
+```
+
+This opens a shell inside the temporary Pod. The Pod is removed when the session exits.
+
+## 4.2 Create a Deployment using CLI
+
+```bash
+kubectl create deployment nginx-deployment --image=nginx
+```
+
+Create a Deployment with three replicas:
+
+```bash
+kubectl create deployment nginx-deployment --image=nginx --replicas=3
+```
+
+Check:
+
+```bash
+kubectl get deployments
+```
+
+## 4.3 Create a Service using CLI
+
+Create a ClusterIP Service:
+
+```bash
+kubectl expose deployment nginx-deployment --name=nginx-service --port=80 --target-port=80
+```
+
+Create a NodePort Service:
+
+```bash
+kubectl expose deployment nginx-deployment --name=nginx-nodeport --type=NodePort --port=80 --target-port=80
+```
+
+Create a LoadBalancer Service:
+
+```bash
+kubectl expose deployment nginx-deployment --name=nginx-lb --type=LoadBalancer --port=80 --target-port=80
+```
+
+Check:
+
+```bash
+kubectl get services
+```
+
+**Important:** `kubectl expose` creates a Service using the selected resource's labels. It does not create a cloud load balancer on its own; a compatible cloud integration is required.
+
+---
+
+# 5. Label Commands – Very Important
+
+## 5.1 What is a Label?
+
+A label is a key-value pair attached to a Kubernetes resource.
+
+Labels help us organize, identify, and select resources.
+
+Real-time example:
+
+Imagine an organization has multiple application Pods:
+
+- Frontend
+- Backend
+- Payment
+- Database
+
+We can use labels to identify each application.
+
+Example:
+
+```text
+app=frontend
+app=backend
+app=payment
+app=database
+```
+
+## 5.2 Add a label to an existing Pod
+
+First, create a Pod:
+
+```bash
+kubectl run nginx-pod --image=nginx
+```
+
+Add a label:
+
+```bash
+kubectl label pod nginx-pod app=frontend
+```
+
+Check labels:
+
+```bash
+kubectl get pods --show-labels
+```
+
+Expected example:
+
+```text
+NAME        READY   STATUS    LABELS
+nginx-pod   1/1     Running   app=frontend
+```
+
+## 5.3 Add multiple labels to a Pod
+
+```bash
+kubectl label pod nginx-pod env=development
+```
+
+```bash
+kubectl label pod nginx-pod team=devops
+```
+
+```bash
+kubectl label pod nginx-pod tier=web
+```
+
+Check:
+
+```bash
+kubectl get pod nginx-pod --show-labels
+```
+
+## 5.4 Add a label to a Deployment
+
+```bash
+kubectl label deployment nginx-deployment env=production
+```
+
+Check:
+
+```bash
+kubectl get deployment nginx-deployment --show-labels
+```
+
+Important: This command labels the Deployment object. It does not automatically add that label to its existing Pods.
+
+## 5.5 Add a label to the Pods created by a Deployment
+
+For Pods managed by a Deployment, update the Pod template labels:
+
+```bash
+kubectl patch deployment nginx-deployment --type=merge -p '{"spec":{"template":{"metadata":{"labels":{"environment":"production"}}}}}'
+```
+
+Check:
+
+```bash
+kubectl get pods --show-labels
+```
+
+Kubernetes creates replacement Pods because the Pod template has changed.
+
+## 5.6 Overwrite an existing label
+
+Suppose a Pod has:
+
+```text
+env=development
+```
+
+Change it to:
+
+```text
+env=production
+```
+
+Run:
+
+```bash
+kubectl label pod nginx-pod env=production --overwrite
+```
+
+Without `--overwrite`, Kubernetes rejects the change if the key already exists with a different value.
+
+## 5.7 Remove a label
+
+```bash
+kubectl label pod nginx-pod env-
+```
+
+The hyphen after the label key means remove the label.
+
+Remove another label:
+
+```bash
+kubectl label pod nginx-pod team-
+```
+
+## 5.8 Display labels
+
+```bash
+kubectl get pods --show-labels
+```
+
+Display labels for Deployments:
+
+```bash
+kubectl get deployments --show-labels
+```
+
+Display a particular resource:
+
+```bash
+kubectl get pod nginx-pod --show-labels
+```
+
+## 5.9 Filter resources using labels
+
+Get Pods with a particular label:
+
+```bash
+kubectl get pods -l app=frontend
+```
+
+Get Pods with environment label:
+
+```bash
+kubectl get pods -l env=development
+```
+
+Get Pods with multiple labels:
+
+```bash
+kubectl get pods -l app=frontend,env=development
+```
+
+This uses AND matching: both labels must match.
+
+Get Pods that do not have a label value:
+
+```bash
+kubectl get pods -l 'env!=production'
+```
+
+Get Pods where a label key exists:
+
+```bash
+kubectl get pods -l 'env'
+```
+
+Get Pods where a label key does not exist:
+
+```bash
+kubectl get pods -l '!env'
+```
+
+Get Pods whose environment is development or testing:
+
+```bash
+kubectl get pods -l 'env in (development,testing)'
+```
+
+Get Pods whose environment is not production:
+
+```bash
+kubectl get pods -l 'env notin (production)'
+```
+
+## 5.10 Label Nodes
+
+Check nodes:
+
+```bash
+kubectl get nodes
+```
+
+Add a label to a node:
+
+```bash
+kubectl label node minikube hardware=t2-medium
+```
+
+Check:
+
+```bash
+kubectl get nodes --show-labels
+```
+
+Filter nodes:
+
+```bash
+kubectl get nodes -l hardware=t2-medium
+```
+
+Overwrite a node label:
+
+```bash
+kubectl label node minikube hardware=m5-large --overwrite
+```
+
+Remove a node label:
+
+```bash
+kubectl label node minikube hardware-
+```
+
+**Trainer point:** Labels are used by Services, Deployments, ReplicaSets, scheduling rules, and many other Kubernetes features.
+
+---
+
+# 6. Annotation Commands
+
+## 6.1 What is an Annotation?
+
+Annotations are key-value metadata used to store additional information about a Kubernetes resource.
+
+Unlike labels, annotations are not primarily used for selecting resources.
+
+Examples:
+
+- Owner information
+- Release notes
+- Build information
+- Documentation links
+- Deployment descriptions
+
+## 6.2 Add an annotation to a Pod
+
+```bash
+kubectl annotate pod nginx-pod owner="DevOps Team"
+```
+
+Check:
+
+```bash
+kubectl describe pod nginx-pod
+```
+
+## 6.3 Add an annotation to a Deployment
+
+```bash
+kubectl annotate deployment nginx-deployment description="Frontend application deployment"
+```
+
+## 6.4 Overwrite an annotation
+
+```bash
+kubectl annotate deployment nginx-deployment description="Production frontend deployment" --overwrite
+```
+
+## 6.5 Remove an annotation
+
+```bash
+kubectl annotate deployment nginx-deployment description-
+```
+
+## 6.6 View annotations
+
+```bash
+kubectl get deployment nginx-deployment -o yaml
+```
+
+Look under:
+
+```yaml
+metadata:
+  annotations:
+```
+
+---
+
+# 7. Scaling Commands
+
+## 7.1 What is Scaling?
+
+Scaling means increasing or decreasing the number of application replicas.
+
+Real-time example:
+
+An e-commerce application normally receives 100 requests per minute.
+
+During a sale, traffic increases significantly.
+
+We may increase the number of Pods to handle the additional load.
+
+## 7.2 Scale a Deployment to 3 replicas
+
+```bash
+kubectl scale deployment nginx-deployment --replicas=3
+```
+
+Check:
+
+```bash
+kubectl get deployments
+```
+
+```bash
+kubectl get pods
+```
+
+## 7.3 Scale to 5 replicas
+
+```bash
+kubectl scale deployment nginx-deployment --replicas=5
+```
+
+## 7.4 Scale down to 2 replicas
+
+```bash
+kubectl scale deployment nginx-deployment --replicas=2
+```
+
+## 7.5 Scale a ReplicaSet
+
+```bash
+kubectl scale replicaset myrs --replicas=4
+```
+
+## 7.6 Scale a StatefulSet
+
+```bash
+kubectl scale statefulset mysql --replicas=3
+```
+
+## 7.7 Scale a Deployment in a particular namespace
+
+```bash
+kubectl scale deployment nginx-deployment --replicas=4 -n development
+```
+
+**Important:** Manual scaling can be overridden by an HPA or another controller managing the replica count.
+
+---
+
+# 8. Update and Change Commands
+
+## 8.1 Update the container image
+
+```bash
+kubectl set image deployment/nginx-deployment nginx=nginx:stable
+```
+
+General syntax:
+
+```bash
+kubectl set image deployment/DEPLOYMENT_NAME CONTAINER_NAME=IMAGE
+```
+
+Check rollout:
+
+```bash
+kubectl rollout status deployment/nginx-deployment
+```
+
+## 8.2 Update image in a particular namespace
+
+```bash
+kubectl set image deployment/nginx-deployment nginx=nginx:stable -n development
+```
+
+## 8.3 Update an environment variable
+
+```bash
+kubectl set env deployment/nginx-deployment APP_ENV=production
+```
+
+Add another environment variable:
+
+```bash
+kubectl set env deployment/nginx-deployment LOG_LEVEL=info
+```
+
+Remove an environment variable:
+
+```bash
+kubectl set env deployment/nginx-deployment LOG_LEVEL-
+```
+
+Display environment variables in the Pod template:
+
+```bash
+kubectl set env deployment/nginx-deployment --list
+```
+
+## 8.4 Update multiple environment variables
+
+```bash
+kubectl set env deployment/nginx-deployment APP_ENV=production LOG_LEVEL=info
+```
+
+## 8.5 Update resources
+
+Set CPU and memory requests and limits:
+
+```bash
+kubectl set resources deployment/nginx-deployment -c nginx --requests=cpu=100m,memory=128Mi --limits=cpu=500m,memory=256Mi
+```
+
+Check:
+
+```bash
+kubectl describe deployment nginx-deployment
+```
+
+## 8.6 Update Service ports
+
+Service port changes can be performed using `kubectl edit` or `kubectl patch`, depending on the required change.
+
+Example:
+
+```bash
+kubectl edit service nginx-service
+```
+
+---
+
+# 9. Edit, Patch and Apply Commands
+
+These commands are very important in real-time production environments.
+
+## 9.1 kubectl edit
+
+`kubectl edit` opens the live Kubernetes resource definition in an editor.
+
+Example:
+
+```bash
+kubectl edit deployment nginx-deployment
+```
+
+Change the required field, save, and exit.
+
+Kubernetes applies the accepted change.
+
+Edit a Service:
+
+```bash
+kubectl edit service nginx-service
+```
+
+Edit a Pod:
+
+```bash
+kubectl edit pod nginx-pod
+```
+
+**Important:** Many Pod fields are immutable after creation. You cannot freely change every field of an existing Pod. For workload changes, update the Deployment template instead.
+
+## 9.2 kubectl patch
+
+`kubectl patch` updates specific fields of an existing resource without replacing the entire resource definition.
+
+Example: Update a Deployment's replica count.
+
+```bash
+kubectl patch deployment nginx-deployment --type=merge -p '{"spec":{"replicas":4}}'
+```
+
+Example: Update an image.
+
+```bash
+kubectl patch deployment nginx-deployment --type=merge -p '{"spec":{"template":{"spec":{"containers":[{"name":"nginx","image":"nginx:stable"}]}}}}'
+```
+
+Example: Add a label to a Deployment:
+
+```bash
+kubectl patch deployment nginx-deployment --type=merge -p '{"metadata":{"labels":{"team":"devops"}}}'
+```
+
+Example: Add a label to the Pod template:
+
+```bash
+kubectl patch deployment nginx-deployment --type=merge -p '{"spec":{"template":{"metadata":{"labels":{"team":"devops"}}}}'
+```
+
+## 9.3 Patch Service type
+
+Change a Service to NodePort:
+
+```bash
+kubectl patch service nginx-service -p '{"spec":{"type":"NodePort"}}'
+```
+
+## 9.4 kubectl apply
+
+Apply a resource from YAML:
+
+```bash
+kubectl apply -f deployment.yaml
+```
+
+Apply multiple YAML files:
+
+```bash
+kubectl apply -f .
+```
+
+Apply a directory recursively:
+
+```bash
+kubectl apply -R -f ./kubernetes/
+```
+
+Apply YAML from standard input:
+
+```bash
+kubectl apply -f -
+```
+
+Example:
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: v1
+kind: Pod
+metadata:
+  name: cli-pod
+spec:
+  containers:
+    - name: nginx
+      image: nginx:stable
+EOF
+```
+
+## 9.5 kubectl create
+
+Create a resource from a YAML file:
+
+```bash
+kubectl create -f deployment.yaml
+```
+
+Unlike `apply`, `create` expects the resource not to exist already.
+
+Create a namespace:
+
+```bash
+kubectl create namespace development
+```
+
+Create a ConfigMap:
+
+```bash
+kubectl create configmap app-config --from-literal=APP_ENV=development
+```
+
+Create a Secret:
+
+```bash
+kubectl create secret generic db-secret --from-literal=DB_USERNAME=demo
+```
+
+For real credentials, avoid putting passwords directly into shell commands because they may appear in shell history or process information.
+
+## 9.6 Generate YAML without creating a resource
+
+Generate a Pod YAML:
+
+```bash
+kubectl run nginx-pod --image=nginx --dry-run=client -o yaml
+```
+
+Generate a Deployment YAML:
+
+```bash
+kubectl create deployment nginx-deployment --image=nginx --dry-run=client -o yaml
+```
+
+Generate a Service YAML:
+
+```bash
+kubectl expose deployment nginx-deployment --name=nginx-service --port=80 --dry-run=client -o yaml
+```
+
+`--dry-run=client` generates or validates the object locally without creating it in the cluster.
+
+Save generated YAML:
+
+```bash
+kubectl create deployment nginx-deployment --image=nginx --dry-run=client -o yaml > deployment.yaml
+```
+
+---
+
+# 10. Delete Commands
+
+## 10.1 Delete a Pod
+
+```bash
+kubectl delete pod nginx-pod
+```
+
+## 10.2 Delete a Deployment
+
+```bash
+kubectl delete deployment nginx-deployment
+```
+
+## 10.3 Delete a Service
+
+```bash
+kubectl delete service nginx-service
+```
+
+## 10.4 Delete a ReplicaSet
+
+```bash
+kubectl delete replicaset myrs
+```
+
+## 10.5 Delete a ConfigMap
+
+```bash
+kubectl delete configmap app-config
+```
+
+## 10.6 Delete a Secret
+
+```bash
+kubectl delete secret db-secret
+```
+
+## 10.7 Delete multiple Pods
+
+```bash
+kubectl delete pod nginx-pod app-pod test-pod
+```
+
+## 10.8 Delete resources using YAML
+
+```bash
+kubectl delete -f deployment.yaml
+```
+
+Delete multiple files:
+
+```bash
+kubectl delete -f deployment.yaml -f service.yaml
+```
+
+## 10.9 Delete Pods using a label selector
+
+```bash
+kubectl delete pods -l app=frontend
+```
+
+## 10.10 Delete all Pods in the current namespace
+
+```bash
+kubectl delete pods --all
+```
+
+**Warning:** This deletes every Pod in the current namespace, including Pods managed by controllers. Controllers may recreate their Pods.
+
+## 10.11 Force-delete a Pod
+
+```bash
+kubectl delete pod nginx-pod --grace-period=0 --force
+```
+
+Use force deletion only when necessary. It does not guarantee that a process on a node has stopped immediately.
+
+---
+
+# 11. Troubleshooting Commands
+
+## 11.1 Describe a Pod
+
+```bash
+kubectl describe pod nginx-pod
+```
+
+Displays:
+
+- Pod details
+- Node assignment
+- Labels
+- Container information
+- Events
+- Health probe results
+- Volume information
+
+## 11.2 Check logs
+
+```bash
+kubectl logs nginx-pod
+```
+
+Check logs for a specific container:
+
+```bash
+kubectl logs nginx-pod -c nginx
+```
+
+Follow logs continuously:
+
+```bash
+kubectl logs -f nginx-pod
+```
+
+Show the last 50 lines:
+
+```bash
+kubectl logs nginx-pod --tail=50
+```
+
+Show logs from the last 10 minutes:
+
+```bash
+kubectl logs nginx-pod --since=10m
+```
+
+Show logs with timestamps:
+
+```bash
+kubectl logs nginx-pod --timestamps
+```
+
+## 11.3 Previous container logs
+
+If a container restarts, check the previous container's logs:
+
+```bash
+kubectl logs nginx-pod --previous
+```
+
+For a particular container:
+
+```bash
+kubectl logs nginx-pod -c nginx --previous
+```
+
+## 11.4 Execute commands inside a container
+
+```bash
+kubectl exec nginx-pod -- ls /
+```
+
+Open a shell:
+
+```bash
+kubectl exec -it nginx-pod -- /bin/sh
+```
+
+If Bash is available:
+
+```bash
+kubectl exec -it nginx-pod -- /bin/bash
+```
+
+Check environment variables:
+
+```bash
+kubectl exec nginx-pod -- printenv
+```
+
+Check a particular environment variable:
+
+```bash
+kubectl exec nginx-pod -- printenv APP_ENV
+```
+
+Check files:
+
+```bash
+kubectl exec nginx-pod -- ls -l /usr/share/nginx/html
+```
+
+Check listening ports inside a container, if the necessary tools are installed:
+
+```bash
+kubectl exec nginx-pod -- sh -c 'cat /proc/net/tcp'
+```
+
+## 11.5 Copy files to and from Pods
+
+Copy a local file into a Pod:
+
+```bash
+kubectl cp index.html nginx-pod:/tmp/index.html
+```
+
+Copy a file from a Pod to the local machine:
+
+```bash
+kubectl cp nginx-pod:/etc/hostname ./hostname.txt
+```
+
+For a Pod with multiple containers, specify the container:
+
+```bash
+kubectl cp ./index.html nginx-pod:/tmp/index.html -c nginx
+```
+
+## 11.6 Check Events
+
+```bash
+kubectl get events
+```
+
+Sort events by time:
+
+```bash
+kubectl get events --sort-by=.metadata.creationTimestamp
+```
+
+Check events in all namespaces:
+
+```bash
+kubectl get events -A
+```
+
+## 11.7 Check resource usage
+
+```bash
+kubectl top nodes
+```
+
+```bash
+kubectl top pods
+```
+
+```bash
+kubectl top pods -A
+```
+
+```bash
+kubectl top pod nginx-pod --containers
+```
+
+These commands require the Kubernetes Metrics API to be available, commonly through Metrics Server.
+
+---
+
+# 12. Rollout Commands
+
+## 12.1 Check rollout status
+
+```bash
+kubectl rollout status deployment/nginx-deployment
+```
+
+## 12.2 Check rollout history
+
+```bash
+kubectl rollout history deployment/nginx-deployment
+```
+
+## 12.3 Check a specific revision
+
+```bash
+kubectl rollout history deployment/nginx-deployment --revision=2
+```
+
+## 12.4 Undo the latest rollout
+
+```bash
+kubectl rollout undo deployment/nginx-deployment
+```
+
+## 12.5 Undo to a specific revision
+
+```bash
+kubectl rollout undo deployment/nginx-deployment --to-revision=1
+```
+
+## 12.6 Pause rollout
+
+```bash
+kubectl rollout pause deployment/nginx-deployment
+```
+
+## 12.7 Resume rollout
+
+```bash
+kubectl rollout resume deployment/nginx-deployment
+```
+
+## 12.8 Restart a Deployment
+
+```bash
+kubectl rollout restart deployment/nginx-deployment
+```
+
+This triggers a rolling restart by updating the Pod template.
+
+## 12.9 Watch rollout
+
+```bash
+kubectl rollout status deployment/nginx-deployment --watch
+```
+
+---
+
+# 13. Service Commands
+
+## 13.1 List Services
+
+```bash
+kubectl get services
+```
+
+## 13.2 Describe a Service
+
+```bash
+kubectl describe service nginx-service
+```
+
+## 13.3 Expose a Deployment
+
+```bash
+kubectl expose deployment nginx-deployment --port=80 --target-port=80
+```
+
+## 13.4 Create NodePort Service
+
+```bash
+kubectl expose deployment nginx-deployment --type=NodePort --port=80
+```
+
+## 13.5 Create LoadBalancer Service
+
+```bash
+kubectl expose deployment nginx-deployment --type=LoadBalancer --port=80
+```
+
+## 13.6 Check Endpoints
+
+```bash
+kubectl get endpoints
+```
+
+Check a specific Service:
+
+```bash
+kubectl get endpoints nginx-service
+```
+
+## 13.7 Check EndpointSlices
+
+```bash
+kubectl get endpointslices
+```
+
+## 13.8 Port forwarding
+
+Forward local port 8080 to Service port 80:
+
+```bash
+kubectl port-forward service/nginx-service 8080:80
+```
+
+Now access:
+
+```bash
+curl http://localhost:8080
+```
+
+Forward local port 8080 to a Pod port 80:
+
+```bash
+kubectl port-forward pod/nginx-pod 8080:80
+```
+
+Port forwarding is useful for temporary testing and troubleshooting.
+
+---
+
+# 14. Namespace Commands
+
+## 14.1 Get namespaces
+
+```bash
+kubectl get namespaces
+```
+
+## 14.2 Create a namespace
+
+```bash
+kubectl create namespace development
+```
+
+## 14.3 Create a Pod in a namespace
+
+```bash
+kubectl run nginx-pod --image=nginx -n development
+```
+
+## 14.4 Get Pods in a namespace
+
+```bash
+kubectl get pods -n development
+```
+
+## 14.5 Get all Pods in all namespaces
+
+```bash
+kubectl get pods -A
+```
+
+## 14.6 Delete a namespace
+
+```bash
+kubectl delete namespace development
+```
+
+Warning: Deleting a namespace deletes the namespaced resources inside it.
+
+## 14.7 Set the default namespace
+
+```bash
+kubectl config set-context --current --namespace=development
+```
+
+Return to default:
+
+```bash
+kubectl config set-context --current --namespace=default
+```
+
+---
+
+# 15. ConfigMap and Secret Commands
+
+## 15.1 Create a ConfigMap from literal values
+
+```bash
+kubectl create configmap app-config --from-literal=APP_ENV=dev
+```
+
+Add multiple values:
+
+```bash
+kubectl create configmap app-config --from-literal=APP_ENV=dev --from-literal=APP_PORT=8080
+```
+
+## 15.2 Create a ConfigMap from a file
+
+```bash
+kubectl create configmap app-config --from-file=app.properties
+```
+
+## 15.3 Get ConfigMaps
+
+```bash
+kubectl get configmaps
+```
+
+## 15.4 Describe ConfigMap
+
+```bash
+kubectl describe configmap app-config
+```
+
+## 15.5 Create a Secret
+
+```bash
+kubectl create secret generic db-secret --from-literal=username=demo
+```
+
+## 15.6 Create a Secret from a file
+
+```bash
+kubectl create secret generic tls-files --from-file=certificate.crt --from-file=private.key
+```
+
+Use appropriate TLS Secret types and key names when creating actual TLS resources.
+
+## 15.7 Get Secrets
+
+```bash
+kubectl get secrets
+```
+
+## 15.8 Describe Secret
+
+```bash
+kubectl describe secret db-secret
+```
+
+Do not print real Secret values into terminals, logs, or shared screenshots unnecessarily.
+
+---
+
+# 16. Storage Commands
+
+## 16.1 Get Persistent Volumes
+
+```bash
+kubectl get pv
+```
+
+## 16.2 Get Persistent Volume Claims
+
+```bash
+kubectl get pvc
+```
+
+## 16.3 Get StorageClasses
+
+```bash
+kubectl get storageclass
+```
+
+## 16.4 Describe a PV
+
+```bash
+kubectl describe pv demo-pv
+```
+
+## 16.5 Describe a PVC
+
+```bash
+kubectl describe pvc demo-pvc
+```
+
+## 16.6 Get volume information from a Pod
+
+```bash
+kubectl describe pod nginx-pod
+```
+
+Check the Volumes and Mounts sections.
+
+---
+
+# 17. Node Management and Scheduling Commands
+
+## 17.1 Add a node label
+
+```bash
+kubectl label node minikube hardware=ssd
+```
+
+## 17.2 Check node labels
+
+```bash
+kubectl get nodes --show-labels
+```
+
+## 17.3 Remove a node label
+
+```bash
+kubectl label node minikube hardware-
+```
+
+## 17.4 Cordon a node
+
+```bash
+kubectl cordon NODE_NAME
+```
+
+Cordon marks a node unschedulable for new ordinary Pods.
+
+Existing Pods continue running.
+
+## 17.5 Uncordon a node
+
+```bash
+kubectl uncordon NODE_NAME
+```
+
+Allows new Pods to be scheduled on the node again.
+
+## 17.6 Drain a node
+
+```bash
+kubectl drain NODE_NAME --ignore-daemonsets
+```
+
+Drain evicts eligible Pods so that a node can undergo maintenance.
+
+Depending on the workloads, additional flags or preparation may be required.
+
+**Important:** Understand PodDisruptionBudgets, local storage, DaemonSets, and workload availability before draining a production node.
+
+## 17.7 Check node taints
+
+```bash
+kubectl describe node NODE_NAME
+```
+
+## 17.8 Add a taint
+
+```bash
+kubectl taint nodes NODE_NAME dedicated=database:NoSchedule
+```
+
+## 17.9 Remove a taint
+
+```bash
+kubectl taint nodes NODE_NAME dedicated:NoSchedule-
+```
+
+---
+
+# 18. Autoscaling Commands
+
+## 18.1 Create an HPA
+
+```bash
+kubectl autoscale deployment nginx-deployment --cpu-percent=50 --min=2 --max=10
+```
+
+This creates a Horizontal Pod Autoscaler targeting the Deployment.
+
+It requires resource metrics to be available and appropriate resource requests to be configured.
+
+## 18.2 Check HPA
+
+```bash
+kubectl get hpa
+```
+
+## 18.3 Describe HPA
+
+```bash
+kubectl describe hpa nginx-deployment
+```
+
+## 18.4 Delete HPA
+
+```bash
+kubectl delete hpa nginx-deployment
+```
+
+---
+
+# 19. Job and CronJob Commands
+
+## 19.1 Create a Job
+
+```bash
+kubectl create job hello-job --image=busybox:1.36 -- echo "Hello Kubernetes"
+```
+
+## 19.2 Check Jobs
+
+```bash
+kubectl get jobs
+```
+
+## 19.3 Check Job logs
+
+```bash
+kubectl logs job/hello-job
+```
+
+## 19.4 Create a CronJob
+
+```bash
+kubectl create cronjob hello-cron --image=busybox:1.36 --schedule="*/5 * * * *" -- echo "Hello from CronJob"
+```
+
+## 19.5 Check CronJobs
+
+```bash
+kubectl get cronjobs
+```
+
+## 19.6 Describe CronJob
+
+```bash
+kubectl describe cronjob hello-cron
+```
+
+## 19.7 Delete CronJob
+
+```bash
+kubectl delete cronjob hello-cron
+```
+
+---
+
+# 20. Context and Configuration Commands
+
+## 20.1 Check current context
+
+```bash
+kubectl config current-context
+```
+
+## 20.2 List contexts
+
+```bash
+kubectl config get-contexts
+```
+
+## 20.3 Switch context
+
+```bash
+kubectl config use-context CONTEXT_NAME
+```
+
+## 20.4 View Kubernetes configuration
+
+```bash
+kubectl config view
+```
+
+## 20.5 View raw configuration
+
+```bash
+kubectl config view --raw
+```
+
+Warning: Raw configuration may expose credentials or certificate data. Do not share it publicly.
+
+## 20.6 Set current namespace
+
+```bash
+kubectl config set-context --current --namespace=development
+```
+
+## 20.7 Display current cluster and namespace
+
+```bash
+kubectl config view --minify
+```
+
+---
+
+# 21. RBAC and Authorization Commands
+
+## 21.1 Check what the current user can do
+
+```bash
+kubectl auth can-i get pods
+```
+
+Check whether the user can create Deployments:
+
+```bash
+kubectl auth can-i create deployments
+```
+
+Check whether the user can delete Pods in a namespace:
+
+```bash
+kubectl auth can-i delete pods -n development
+```
+
+## 21.2 Check all permissions
+
+```bash
+kubectl auth can-i --list
+```
+
+## 21.3 Check permissions as another user
+
+```bash
+kubectl auth can-i get pods --as=developer
+```
+
+This requires appropriate authorization to impersonate that user.
+
+## 21.4 List ServiceAccounts
+
+```bash
+kubectl get serviceaccounts
+```
+
+## 21.5 List Roles and RoleBindings
+
+```bash
+kubectl get roles
+```
+
+```bash
+kubectl get rolebindings
+```
+
+## 21.6 List ClusterRoles and ClusterRoleBindings
+
+```bash
+kubectl get clusterroles
+```
+
+```bash
+kubectl get clusterrolebindings
+```
+
+---
+
+# 22. Advanced Query Commands
+
+## 22.1 Get a specific field using jsonpath
+
+Get Pod IP:
+
+```bash
+kubectl get pod nginx-pod -o jsonpath='{.status.podIP}'
+```
+
+Get Pod node name:
+
+```bash
+kubectl get pod nginx-pod -o jsonpath='{.spec.nodeName}'
+```
+
+Get Deployment image:
+
+```bash
+kubectl get deployment nginx-deployment -o jsonpath='{.spec.template.spec.containers[0].image}'
+```
+
+Get all Pod names:
+
+```bash
+kubectl get pods -o jsonpath='{.items[*].metadata.name}'
+```
+
+Get all Pod IPs:
+
+```bash
+kubectl get pods -o jsonpath='{.items[*].status.podIP}'
+```
+
+Get all node names:
+
+```bash
+kubectl get nodes -o jsonpath='{.items[*].metadata.name}'
+```
+
+## 22.2 Custom columns
+
+```bash
+kubectl get pods -o custom-columns=NAME:.metadata.name,STATUS:.status.phase,NODE:.spec.nodeName
+```
+
+## 22.3 Sort Pods by creation time
+
+```bash
+kubectl get pods --sort-by=.metadata.creationTimestamp
+```
+
+Sort nodes by CPU capacity:
+
+```bash
+kubectl get nodes --sort-by=.status.capacity.cpu
+```
+
+## 22.4 Explain Kubernetes YAML fields
+
+```bash
+kubectl explain pod
+```
+
+```bash
+kubectl explain deployment
+```
+
+```bash
+kubectl explain deployment.spec
+```
+
+```bash
+kubectl explain deployment.spec.template.spec.containers
+```
+
+This is very useful when learning Kubernetes YAML without memorizing every field.
+
+---
+
+# 23. Useful Command Shortcuts
+
+Kubernetes has short names for many resource types.
+
+| Full resource | Short name |
+|---|---|
+| pods | po |
+| services | svc |
+| deployments | deploy |
+| replicasets | rs |
+| namespaces | ns |
+| nodes | no |
+| persistentvolumes | pv |
+| persistentvolumeclaims | pvc |
+| configmaps | cm |
+| secrets | secrets |
+| statefulsets | sts |
+| daemonsets | ds |
+| jobs | jobs |
+| cronjobs | cj |
+| horizontalpodautoscalers | hpa |
+| serviceaccounts | sa |
+
+Examples:
+
+```bash
+kubectl get po
+```
+
+```bash
+kubectl get deploy
+```
+
+```bash
+kubectl get svc
+```
+
+```bash
+kubectl get rs
+```
+
+```bash
+kubectl get ns
+```
+
+```bash
+kubectl get no
+```
+
+```bash
+kubectl get sts
+```
+
+```bash
+kubectl get ds
+```
+
+---
+
+# 24. Practical CLI-Only Demonstration
+
+This lab combines the important commands without manually writing YAML files.
+
+## Step 1: Create a Deployment
+
+```bash
+kubectl create deployment webapp --image=nginx --replicas=2
+```
+
+## Step 2: Check Deployment
+
+```bash
+kubectl get deployments
+```
+
+## Step 3: Check Pods
+
+```bash
+kubectl get pods -o wide
+```
+
+## Step 4: Add a label to the Deployment
+
+```bash
+kubectl label deployment webapp env=development
+```
+
+## Step 5: Add a label to the Pod template
+
+```bash
+kubectl patch deployment webapp --type=merge -p '{"spec":{"template":{"metadata":{"labels":{"tier":"frontend"}}}}}'
+```
+
+## Step 6: Check Pod labels
+
+```bash
+kubectl get pods --show-labels
+```
+
+## Step 7: Filter using labels
+
+```bash
+kubectl get pods -l app=webapp
+```
+
+## Step 8: Scale Deployment
+
+```bash
+kubectl scale deployment webapp --replicas=4
+```
+
+## Step 9: Expose the Deployment
+
+```bash
+kubectl expose deployment webapp --type=NodePort --port=80
+```
+
+## Step 10: Check Service
+
+```bash
+kubectl get svc
+```
+
+## Step 11: Update container image
+
+```bash
+kubectl set image deployment/webapp nginx=nginx:stable
+```
+
+## Step 12: Check rollout
+
+```bash
+kubectl rollout status deployment/webapp
+```
+
+## Step 13: Check history
+
+```bash
+kubectl rollout history deployment/webapp
+```
+
+## Step 14: Restart Deployment
+
+```bash
+kubectl rollout restart deployment/webapp
+```
+
+## Step 15: Check logs
+
+```bash
+kubectl logs deployment/webapp
+```
+
+## Step 16: Execute a command in a Pod
+
+```bash
+kubectl exec -it POD_NAME -- /bin/sh
+```
+
+Replace `POD_NAME` with one of the actual Pod names returned by:
+
+```bash
+kubectl get pods
+```
+
+## Step 17: Scale down
+
+```bash
+kubectl scale deployment webapp --replicas=2
+```
+
+## Step 18: Delete Service
+
+```bash
+kubectl delete service webapp
+```
+
+## Step 19: Delete Deployment
+
+```bash
+kubectl delete deployment webapp
+```
+
+---
+
+# 25. Important kubectl Command Summary
+
+| Requirement | Command |
+|---|---|
+| List Pods | `kubectl get pods` |
+| List all namespace Pods | `kubectl get pods -A` |
+| Create Pod | `kubectl run` |
+| Create Deployment | `kubectl create deployment` |
+| Create Service | `kubectl expose` |
+| Add Pod label | `kubectl label pod` |
+| Add Deployment label | `kubectl label deployment` |
+| Remove label | `kubectl label pod NAME key-` |
+| Overwrite label | `kubectl label pod NAME key=value --overwrite` |
+| Filter labels | `kubectl get pods -l key=value` |
+| Add annotation | `kubectl annotate` |
+| Scale Deployment | `kubectl scale deployment` |
+| Update image | `kubectl set image` |
+| Update environment | `kubectl set env` |
+| Update resources | `kubectl set resources` |
+| Edit resource | `kubectl edit` |
+| Patch resource | `kubectl patch` |
+| Apply YAML | `kubectl apply -f` |
+| Generate YAML | `kubectl create --dry-run=client -o yaml` |
+| Delete resource | `kubectl delete` |
+| Describe resource | `kubectl describe` |
+| View logs | `kubectl logs` |
+| Follow logs | `kubectl logs -f` |
+| Previous logs | `kubectl logs --previous` |
+| Enter container | `kubectl exec -it` |
+| Copy files | `kubectl cp` |
+| Port forwarding | `kubectl port-forward` |
+| Check events | `kubectl get events` |
+| Restart Deployment | `kubectl rollout restart` |
+| Rollback | `kubectl rollout undo` |
+| Rollout history | `kubectl rollout history` |
+| Check node labels | `kubectl get nodes --show-labels` |
+| Cordon node | `kubectl cordon` |
+| Uncordon node | `kubectl uncordon` |
+| Drain node | `kubectl drain` |
+| Check permissions | `kubectl auth can-i` |
+| Explain YAML fields | `kubectl explain` |
+| Check resource usage | `kubectl top` |
+
+---
+
+# 26. Trainer Notes – Important Concepts to Explain
+
+### 1. Difference between create and apply
+
+- `kubectl create` creates a new resource.
+- `kubectl apply` creates or updates a resource using declarative configuration.
+- `kubectl apply` is commonly used with YAML files in production workflows.
+
+### 2. Difference between label and annotation
+
+- Labels are used to identify and select resources.
+- Annotations store additional metadata and information.
+- Services and Deployments commonly use label selectors.
+
+### 3. Difference between edit and patch
+
+- `kubectl edit` opens the resource definition for interactive editing.
+- `kubectl patch` updates selected fields directly from the CLI.
+
+### 4. Difference between Pod and Deployment scaling
+
+- Scaling a Deployment changes the desired number of replicas.
+- Pods are generally managed by controllers.
+- Manually deleting a Deployment-managed Pod does not permanently reduce the desired replica count.
+
+### 5. Difference between logs and describe
+
+- `kubectl logs` displays application/container output.
+- `kubectl describe` displays resource details and events.
+- Both commands are essential for troubleshooting.
+
+### 6. Why labels are important
+
+Labels connect Kubernetes resources.
+
+For example:
+
+```text
+Deployment
+    |
+    v
+ReplicaSet
+    |
+    v
+Pods
+    |
+    v
+Service
+```
+
+The Deployment and ReplicaSet use selectors to manage Pods. A Service uses selectors to identify the Pods receiving traffic.
+
+---
+
+# 27. Practice Assignments for Students
+
+Ask students to perform the following tasks using only CLI commands.
+
+1. Create a Pod named `frontend` using the Nginx image.
+2. Add labels `app=frontend`, `env=dev`, and `team=devops`.
+3. Display all labels.
+4. Change `env=dev` to `env=production`.
+5. Remove the `team` label.
+6. Filter Pods using `app=frontend`.
+7. Create a Deployment named `payment` with three replicas.
+8. Add a Deployment-level label `owner=payments`.
+9. Add a Pod-template label `tier=backend`.
+10. Scale the Deployment to five replicas.
+11. Update its image.
+12. Expose the Deployment using NodePort.
+13. Check the Service endpoints.
+14. Check application logs.
+15. Enter a running Pod and execute Linux commands.
+16. Add an annotation to the Deployment.
+17. Restart the Deployment.
+18. Check rollout history.
+19. Perform a rollback.
+20. Delete the Deployment and Service.
+
+---
+
+# Final Message for Students
+
+A Kubernetes DevOps Engineer should be comfortable with both declarative YAML management and imperative CLI operations.
+
+In production:
+
+- YAML and Git are commonly used to define the desired state.
+- `kubectl` is used to inspect, validate, troubleshoot, and perform approved operational tasks.
+- GitOps tools such as Argo CD may manage the desired state and reconcile manual changes.
+- Always understand the impact of commands before running them in production.
+
+**Trainer's key advice:** Do not memorize commands without understanding them. For every command, understand what resource it changes, why we use it, what output we expect, and how to verify whether the operation succeeded.
