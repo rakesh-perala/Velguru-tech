@@ -7537,3 +7537,1278 @@ In production:
 - Always understand the impact of commands before running them in production.
 
 **Trainer's key advice:** Do not memorize commands without understanding them. For every command, understand what resource it changes, why we use it, what output we expect, and how to verify whether the operation succeeded.
+==========================================
+
+# Kubernetes Networking and Volumes – Complete Practical Training Notes
+
+## Table of Contents
+
+1. Kubernetes Networking
+2. Multi-Container Pod
+3. Kubernetes Deployment
+4. Kubernetes Service – ClusterIP
+5. Understanding Labels and Selectors
+6. Kubernetes Networking Hands-on Commands
+7. Kubernetes Volumes
+8. EmptyDir Volume
+9. HostPath Volume
+10. Difference Between EmptyDir and HostPath
+11. Troubleshooting Commands
+12. Interview Questions
+
+---
+
+# PART 1: KUBERNETES NETWORKING
+
+## 1. What is Kubernetes Networking?
+
+Kubernetes networking allows communication between:
+
+- Pod to Pod
+- Container to Container
+- Pod to Service
+- Service to Service
+- External users to Applications
+
+### Kubernetes Networking Architecture
+
+```text
+                 User / Browser
+                       |
+                       |
+                 Kubernetes Service
+                       |
+                 ClusterIP:80
+                       |
+             ---------------------
+             |                   |
+          Pod-1                 Pod-2
+             |                   |
+       Container-1         Container-1
+             |                   |
+          Port 80              Port 80
+```
+
+### Important Concepts
+
+| Component | Purpose |
+|---|---|
+| Pod | Runs application containers |
+| Container Port | Port exposed by the application container |
+| Service | Provides stable networking to Pods |
+| ClusterIP | Internal communication inside cluster |
+| NodePort | Exposes application through a node port |
+| LoadBalancer | Exposes application through an external load balancer |
+| Labels | Identify and organize Kubernetes resources |
+| Selectors | Select Pods based on labels |
+
+---
+
+# 2. Multi-Container Pod
+
+## What is a Multi-Container Pod?
+
+A Pod can contain one or multiple containers.
+
+All containers inside the same Pod:
+
+- Share the same network namespace.
+- Share the same Pod IP address.
+- Can communicate using localhost.
+- Can share storage through volumes.
+- Are scheduled together on the same Kubernetes node.
+
+### Real-Time Example
+
+Consider an application with two containers:
+
+- Container 1: Ubuntu – runs a background process.
+- Container 2: Apache HTTP Server – serves web traffic.
+
+Both containers run inside the same Pod.
+
+### YAML File: multi-container-pod.yaml
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: testpod
+  labels:
+    app: multi-container-demo
+
+spec:
+  containers:
+    - name: c00
+      image: ubuntu
+      command:
+        - /bin/bash
+        - -c
+        - "while true; do echo Hello-Bhupinder; sleep 5; done"
+
+    - name: c01
+      image: httpd
+      ports:
+        - containerPort: 80
+```
+
+### Explanation
+
+- `apiVersion: v1` – Kubernetes core API.
+- `kind: Pod` – Creates a Pod.
+- `metadata.name` – Pod name.
+- `containers` – Defines containers inside the Pod.
+- `image: ubuntu` – Uses Ubuntu image.
+- `command` – Keeps the Ubuntu container running.
+- `image: httpd` – Uses Apache HTTP Server.
+- `containerPort: 80` – Documents the port used by Apache.
+
+**Important:** `containerPort` does not publish the port externally. It documents the container's intended listening port.
+
+### Create Pod
+
+```bash
+kubectl apply -f multi-container-pod.yaml
+```
+
+### Verify Pod
+
+```bash
+kubectl get pods
+```
+
+```bash
+kubectl describe pod testpod
+```
+
+### Check Containers
+
+```bash
+kubectl get pod testpod -o jsonpath='{.spec.containers[*].name}'
+```
+
+### Check Logs of Ubuntu Container
+
+```bash
+kubectl logs testpod -c c00
+```
+
+### Check Logs of Apache Container
+
+```bash
+kubectl logs testpod -c c01
+```
+
+### Execute Commands Inside Containers
+
+Ubuntu:
+
+```bash
+kubectl exec -it testpod -c c00 -- /bin/bash
+```
+
+Apache:
+
+```bash
+kubectl exec -it testpod -c c01 -- /bin/sh
+```
+
+### Test Container-to-Container Communication
+
+From the Ubuntu container:
+
+```bash
+kubectl exec testpod -c c00 -- curl http://localhost
+```
+
+Expected result: Apache default web page HTML.
+
+If curl is not installed in Ubuntu:
+
+```bash
+apt-get update
+apt-get install -y curl
+```
+
+**Trainer Explanation:**
+
+Both containers share the same Pod IP. Therefore, the Ubuntu container can access Apache using localhost:80.
+
+---
+
+# 3. Kubernetes Deployment
+
+## What is a Deployment?
+
+A Deployment manages ReplicaSets and Pods.
+
+It provides:
+
+- Application replicas.
+- Self-healing.
+- Rolling updates.
+- Rollbacks.
+- Scaling.
+- Declarative application management.
+
+### Architecture
+
+```text
+          Deployment
+               |
+               |
+           ReplicaSet
+               |
+        ----------------
+        |              |
+      Pod-1          Pod-2
+        |              |
+    Container       Container
+      HTTPD           HTTPD
+```
+
+### YAML File: deployment.yaml
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: mydeployment
+
+spec:
+  replicas: 2
+
+  selector:
+    matchLabels:
+      app: deployment
+
+  template:
+    metadata:
+      labels:
+        app: deployment
+
+    spec:
+      containers:
+        - name: c00
+          image: httpd
+          ports:
+            - containerPort: 80
+```
+
+### Explanation
+
+**1. apiVersion**
+
+```yaml
+apiVersion: apps/v1
+```
+
+Deployments use the apps/v1 API.
+
+**2. kind**
+
+```yaml
+kind: Deployment
+```
+
+Defines a Deployment object.
+
+**3. replicas**
+
+```yaml
+replicas: 2
+```
+
+Kubernetes maintains two desired Pod replicas.
+
+**4. selector**
+
+```yaml
+selector:
+  matchLabels:
+    app: deployment
+```
+
+The Deployment uses this selector to identify the Pods it manages.
+
+**5. template**
+
+```yaml
+template:
+```
+
+Defines the Pod template that the Deployment uses to create Pods.
+
+**6. labels**
+
+```yaml
+labels:
+  app: deployment
+```
+
+The labels must match the Deployment selector.
+
+### Create Deployment
+
+```bash
+kubectl apply -f deployment.yaml
+```
+
+### Verify Deployment
+
+```bash
+kubectl get deployments
+```
+
+```bash
+kubectl get replicasets
+```
+
+```bash
+kubectl get pods --show-labels
+```
+
+### Scale Deployment
+
+```bash
+kubectl scale deployment mydeployment --replicas=4
+```
+
+### Verify Scaling
+
+```bash
+kubectl get pods
+```
+
+### Update Container Image
+
+```bash
+kubectl set image deployment/mydeployment c00=httpd:2.4
+```
+
+### Check Rollout Status
+
+```bash
+kubectl rollout status deployment/mydeployment
+```
+
+### Check Rollout History
+
+```bash
+kubectl rollout history deployment/mydeployment
+```
+
+### Rollback
+
+```bash
+kubectl rollout undo deployment/mydeployment
+```
+
+---
+
+# 4. Kubernetes Service – ClusterIP
+
+## What is a Service?
+
+A Service provides a stable IP address and DNS name to access a group of Pods.
+
+### Why Do We Need Services?
+
+Consider the following situation:
+
+- A Deployment creates three Pods.
+- Pods may be deleted and recreated.
+- Their IP addresses can change.
+- Applications need a stable endpoint to communicate.
+
+A Service solves this problem.
+
+### Service Architecture
+
+```text
+             Client Application
+                     |
+                     |
+               demoservice
+              ClusterIP:80
+                     |
+             Service Selector
+                app: deployment
+                     |
+          -----------------------
+          |          |          |
+        Pod-1      Pod-2      Pod-3
+        Port 80    Port 80    Port 80
+```
+
+## YAML File: service.yaml
+
+```yaml
+apiVersion: v1
+kind: Service
+
+metadata:
+  name: demoservice
+
+spec:
+  type: ClusterIP
+
+  selector:
+    app: deployment
+
+  ports:
+    - port: 80
+      targetPort: 80
+      protocol: TCP
+```
+
+### Explanation
+
+**1. type**
+
+```yaml
+type: ClusterIP
+```
+
+Creates an internal Service accessible within the Kubernetes cluster.
+
+**2. selector**
+
+```yaml
+selector:
+  app: deployment
+```
+
+Selects Pods having the label `app: deployment`.
+
+**3. port**
+
+```yaml
+port: 80
+```
+
+The port exposed by the Service.
+
+**4. targetPort**
+
+```yaml
+targetPort: 80
+```
+
+The destination port on the selected Pods.
+
+### Important Difference
+
+| Field | Meaning |
+|---|---|
+| port | Service port |
+| targetPort | Container/application destination port |
+| nodePort | Port exposed on Kubernetes nodes |
+
+### Create Service
+
+```bash
+kubectl apply -f service.yaml
+```
+
+### Verify Service
+
+```bash
+kubectl get svc
+```
+
+```bash
+kubectl describe svc demoservice
+```
+
+### Check Service Endpoints
+
+```bash
+kubectl get endpoints demoservice
+```
+
+Modern alternative:
+
+```bash
+kubectl get endpointslices
+```
+
+### Test Service
+
+Start a temporary curl container:
+
+```bash
+kubectl run curl-test --image=curlimages/curl:latest -it --rm -- sh
+```
+
+Inside the container:
+
+```bash
+curl http://demoservice
+```
+
+You should receive the Apache default page.
+
+You can also access the Service using its DNS name:
+
+```text
+http://demoservice
+```
+
+From another namespace:
+
+```text
+http://demoservice.default.svc.cluster.local
+```
+
+---
+
+# 5. Understanding Labels and Selectors
+
+## What are Labels?
+
+Labels are key-value pairs attached to Kubernetes objects.
+
+Example:
+
+```yaml
+labels:
+  app: deployment
+  environment: production
+  team: devops
+```
+
+## What are Selectors?
+
+Selectors identify Kubernetes objects based on their labels.
+
+Example:
+
+```yaml
+selector:
+  app: deployment
+```
+
+The Service selects all Pods matching this label.
+
+### Practical Commands
+
+Add label to a Pod:
+
+```bash
+kubectl label pod testpod environment=dev
+```
+
+Add label to a Deployment:
+
+```bash
+kubectl label deployment mydeployment team=devops
+```
+
+Update an existing label:
+
+```bash
+kubectl label pod testpod environment=production --overwrite
+```
+
+Remove a label:
+
+```bash
+kubectl label pod testpod environment-
+```
+
+Display labels:
+
+```bash
+kubectl get pods --show-labels
+```
+
+Filter Pods using labels:
+
+```bash
+kubectl get pods -l app=deployment
+```
+
+Filter using multiple labels:
+
+```bash
+kubectl get pods -l app=deployment,environment=production
+```
+
+**Important:** Adding or removing labels on a Deployment's own metadata does not automatically change the labels on its Pods. Pod labels come from `spec.template.metadata.labels`.
+
+---
+
+# 6. Kubernetes Networking Hands-on Commands
+
+### Get Pod IP Addresses
+
+```bash
+kubectl get pods -o wide
+```
+
+### Get Service Details
+
+```bash
+kubectl get svc
+```
+
+### Get All Networking Resources
+
+```bash
+kubectl get pods,svc,endpoints
+```
+
+### Get Pod Details
+
+```bash
+kubectl describe pod testpod
+```
+
+### Get Service YAML
+
+```bash
+kubectl get svc demoservice -o yaml
+```
+
+### Get Pod YAML
+
+```bash
+kubectl get pod testpod -o yaml
+```
+
+### Port Forwarding
+
+```bash
+kubectl port-forward svc/demoservice 8080:80
+```
+
+Open browser:
+
+```text
+http://localhost:8080
+```
+
+### Delete Resources
+
+```bash
+kubectl delete -f service.yaml
+kubectl delete -f deployment.yaml
+kubectl delete -f multi-container-pod.yaml
+```
+
+---
+
+# PART 2: KUBERNETES VOLUMES
+
+# 7. What is a Volume in Kubernetes?
+
+A Volume provides storage to containers running inside a Pod.
+
+### Why Do We Need Volumes?
+
+Containers have their own writable filesystem.
+
+If a container restarts, files stored only in its container filesystem may be lost.
+
+Volumes provide storage that can be shared between containers or maintained beyond an individual container restart.
+
+### Types of Kubernetes Volumes
+
+| Volume Type | Purpose |
+|---|---|
+| emptyDir | Temporary storage shared by containers in a Pod |
+| hostPath | Mounts a directory or file from the Kubernetes node |
+| PersistentVolume | Represents provisioned storage |
+| PersistentVolumeClaim | Requests storage |
+| ConfigMap | Provides configuration files/data |
+| Secret | Provides sensitive configuration data |
+
+---
+
+# 8. EmptyDir Volume
+
+## What is EmptyDir?
+
+`emptyDir` is a temporary volume created when a Pod is assigned to a node.
+
+It can be shared between multiple containers inside the same Pod.
+
+### Important Points
+
+- Created when the Pod is assigned to a node.
+- Shared by containers in the same Pod.
+- Data survives individual container restarts.
+- Data is deleted when the Pod is removed from the node.
+- It is not permanent storage.
+
+### Real-Time Example
+
+Imagine two containers:
+
+- Container 1 writes files into `/tmp/xchange`.
+- Container 2 reads the same files from `/tmp/data`.
+
+Both paths point to the same volume.
+
+### Architecture
+
+```text
+                 Kubernetes Pod
+                       |
+             Shared emptyDir Volume
+                       |
+             ---------------------
+             |                   |
+          Container 1         Container 2
+             |                   |
+        /tmp/xchange          /tmp/data
+             |                   |
+             ---------+---------
+                      |
+                 Shared Data
+```
+
+### YAML File: emptydir-pod.yaml
+
+```yaml
+apiVersion: v1
+kind: Pod
+
+metadata:
+  name: myvolemptydir
+
+spec:
+  containers:
+
+    - name: c1
+      image: busybox
+      command:
+        - sh
+        - -c
+        - "while true; do sleep 3600; done"
+
+      volumeMounts:
+        - name: xchange
+          mountPath: /tmp/xchange
+
+    - name: c2
+      image: busybox
+      command:
+        - sh
+        - -c
+        - "while true; do sleep 3600; done"
+
+      volumeMounts:
+        - name: xchange
+          mountPath: /tmp/data
+
+  volumes:
+    - name: xchange
+      emptyDir: {}
+```
+
+### Explanation
+
+**1. volumeMounts**
+
+Defines where the volume is mounted inside the container.
+
+Container 1:
+
+```yaml
+mountPath: /tmp/xchange
+```
+
+Container 2:
+
+```yaml
+mountPath: /tmp/data
+```
+
+**2. volumes**
+
+Defines the actual volume.
+
+```yaml
+volumes:
+  - name: xchange
+    emptyDir: {}
+```
+
+Both containers use the same volume name.
+
+### Create Pod
+
+```bash
+kubectl apply -f emptydir-pod.yaml
+```
+
+### Verify Pod
+
+```bash
+kubectl get pods
+```
+
+### Write Data from Container 1
+
+```bash
+kubectl exec myvolemptydir -c c1 -- sh -c 'echo "Hello from Container 1" > /tmp/xchange/demo.txt'
+```
+
+### Read Data from Container 2
+
+```bash
+kubectl exec myvolemptydir -c c2 -- cat /tmp/data/demo.txt
+```
+
+Expected Output:
+
+```text
+Hello from Container 1
+```
+
+### Write Data from Container 2
+
+```bash
+kubectl exec myvolemptydir -c c2 -- sh -c 'echo "Hello from Container 2" > /tmp/data/demo2.txt'
+```
+
+### Read Data from Container 1
+
+```bash
+kubectl exec myvolememptydir -c c1 -- cat /tmp/xchange/demo2.txt
+```
+
+Correct command:
+
+```bash
+kubectl exec myvolememptydir -c c1 -- cat /tmp/xchange/demo2.txt
+```
+
+Expected Output:
+
+```text
+Hello from Container 2
+```
+
+### Demonstrate Container Restart
+
+Delete one container's process by restarting the Pod's container through a controlled failure experiment, or create a separate restart demonstration.
+
+The important concept: an `emptyDir` volume survives a container restart while its Pod remains on the node.
+
+### Demonstrate Pod Deletion
+
+```bash
+kubectl delete pod myvolememptydir
+```
+
+Recreate:
+
+```bash
+kubectl apply -f emptydir-pod.yaml
+```
+
+Check the file:
+
+```bash
+kubectl exec myvolememptydir -c c2 -- ls /tmp/data
+```
+
+The previous data is gone because a new Pod receives a new emptyDir volume.
+
+---
+
+# 9. HostPath Volume
+
+## What is HostPath?
+
+`hostPath` allows a Pod to access a directory or file from the Kubernetes worker node.
+
+### Real-Time Example
+
+Suppose a Kubernetes worker node has this directory:
+
+```text
+/tmp/data
+```
+
+A Pod mounts this directory inside its container:
+
+```text
+/tmp/hostpath
+```
+
+Any data written inside `/tmp/hostpath` is stored in the node's `/tmp/data` directory.
+
+### Architecture
+
+```text
+             Kubernetes Worker Node
+                       |
+                  /tmp/data
+                       |
+                 HostPath Volume
+                       |
+                  Kubernetes Pod
+                       |
+                    Container
+                       |
+                 /tmp/hostpath
+```
+
+### YAML File: hostpath-pod.yaml
+
+```yaml
+apiVersion: v1
+kind: Pod
+
+metadata:
+  name: myvolhostpath
+
+spec:
+  containers:
+    - name: testc
+      image: busybox
+
+      command:
+        - sh
+        - -c
+        - "while true; do sleep 3600; done"
+
+      volumeMounts:
+        - name: testvolume
+          mountPath: /tmp/hostpath
+
+  volumes:
+    - name: testvolume
+      hostPath:
+        path: /tmp/data
+        type: DirectoryOrCreate
+```
+
+### Explanation
+
+**1. hostPath**
+
+```yaml
+hostPath:
+```
+
+Connects the Pod to storage available on the Kubernetes node.
+
+**2. path**
+
+```yaml
+path: /tmp/data
+```
+
+Specifies the directory on the node.
+
+**3. type**
+
+```yaml
+type: DirectoryOrCreate
+```
+
+Creates the directory on the node if it does not already exist.
+
+Other hostPath types:
+
+| Type | Meaning |
+|---|---|
+| Directory | Directory must already exist |
+| DirectoryOrCreate | Creates directory if missing |
+| File | File must already exist |
+| FileOrCreate | Creates file if missing |
+| Socket | UNIX socket must exist |
+| CharDevice | Character device must exist |
+| BlockDevice | Block device must exist |
+| Empty | No type checking |
+
+### Create Pod
+
+```bash
+kubectl apply -f hostpath-pod.yaml
+```
+
+### Verify Pod
+
+```bash
+kubectl get pods -o wide
+```
+
+### Write Data Inside Container
+
+```bash
+kubectl exec myvolhostpath -- sh -c 'echo "Hello from Kubernetes HostPath" > /tmp/hostpath/demo.txt'
+```
+
+### Read Data Inside Container
+
+```bash
+kubectl exec myvolhostpath -- cat /tmp/hostpath/demo.txt
+```
+
+### Verify Data on Worker Node
+
+First identify the node:
+
+```bash
+kubectl get pod myvolhostpath -o wide
+```
+
+If using Minikube:
+
+```bash
+minikube ssh
+```
+
+Inside Minikube:
+
+```bash
+sudo ls -l /tmp/data
+```
+
+```bash
+sudo cat /tmp/data/demo.txt
+```
+
+Expected Output:
+
+```text
+Hello from Kubernetes HostPath
+```
+
+Exit:
+
+```bash
+exit
+```
+
+**Important:** If using Docker Desktop Kubernetes or another cluster, access the actual worker node filesystem using the environment-specific method. Do not assume the host operating system's `/tmp/data` is the same as the Kubernetes node's `/tmp/data`.
+
+### HostPath Data Persistence
+
+Delete the Pod:
+
+```bash
+kubectl delete pod myvolhostpath
+```
+
+Create it again:
+
+```bash
+kubectl apply -f hostpath-pod.yaml
+```
+
+Check the file:
+
+```bash
+kubectl exec myvolhostpath -- cat /tmp/hostpath/demo.txt
+```
+
+The data normally remains because it is stored on the node, not in the deleted Pod's container filesystem.
+
+**Important:** HostPath is node-specific. If the Pod is scheduled on a different node, it may see a different directory. HostPath is generally not recommended for ordinary production application storage.
+
+---
+
+# 10. Difference Between EmptyDir and HostPath
+
+| Feature | EmptyDir | HostPath |
+|---|---|---|
+| Storage location | Pod-associated storage on node | Specific node filesystem path |
+| Shared between containers | Yes | Yes, when mounted |
+| Survives container restart | Yes | Yes |
+| Survives Pod deletion | No | Usually yes |
+| Node-specific | Yes | Yes |
+| Production use | Temporary data/cache | Special cases only |
+| Example | Shared temporary files | Node log or system directory |
+
+### Interview Explanation
+
+**Question: What is the difference between EmptyDir and HostPath?**
+
+Answer:
+
+EmptyDir is a temporary volume created when a Pod is assigned to a node. It is useful for sharing files between containers in the same Pod. The data is deleted when the Pod is removed.
+
+HostPath mounts an existing directory or file from the Kubernetes worker node into a container. Data can remain after Pod deletion, but it depends on the same node and its filesystem.
+
+---
+
+# 11. Troubleshooting Commands
+
+### Check All Pods
+
+```bash
+kubectl get pods -o wide
+```
+
+### Check Pod Events
+
+```bash
+kubectl describe pod myvolemptydir
+```
+
+### Check Container Logs
+
+```bash
+kubectl logs myvolememptydir -c c1
+```
+
+### Execute Into Container
+
+```bash
+kubectl exec -it myvolememptydir -c c1 -- sh
+```
+
+### Check Mounted Volumes
+
+```bash
+kubectl describe pod myvolememptydir
+```
+
+### Get Volume Configuration
+
+```bash
+kubectl get pod myvolememptydir -o yaml
+```
+
+### Check Node Details
+
+```bash
+kubectl get nodes -o wide
+```
+
+### Check Pod Events
+
+```bash
+kubectl get events --sort-by=.metadata.creationTimestamp
+```
+
+---
+
+# 12. Interview Questions
+
+**Q1. What is a Pod?**
+
+A Pod is the smallest deployable unit in Kubernetes. It can contain one or multiple containers.
+
+**Q2. Can multiple containers run inside one Pod?**
+
+Yes. Multiple containers can run inside one Pod and share the same network namespace and Pod IP.
+
+**Q3. How do containers communicate inside the same Pod?**
+
+They communicate using localhost and different application ports.
+
+**Q4. What is a Deployment?**
+
+A Deployment manages ReplicaSets and provides declarative updates, scaling, and rollback capabilities for Pods.
+
+**Q5. What is a Kubernetes Service?**
+
+A Service provides a stable network endpoint to access a group of Pods.
+
+**Q6. What is ClusterIP?**
+
+ClusterIP is the default Service type. It exposes an application internally within the cluster.
+
+**Q7. What is the difference between port and targetPort?**
+
+Port is the Service port, whereas targetPort is the port on which the application listens inside the selected Pod.
+
+**Q8. What are labels and selectors?**
+
+Labels are key-value pairs attached to Kubernetes resources. Selectors identify resources based on those labels.
+
+**Q9. What is EmptyDir?**
+
+EmptyDir is temporary storage shared between containers in a Pod.
+
+**Q10. What happens to EmptyDir when a Pod is deleted?**
+
+Its data is permanently deleted with that Pod.
+
+**Q11. What is HostPath?**
+
+HostPath mounts a directory or file from the Kubernetes worker node into a Pod.
+
+**Q12. Does HostPath survive Pod deletion?**
+
+Normally yes, because its data is stored on the node. However, the Pod must access the same node and path.
+
+**Q13. Is HostPath recommended for production?**
+
+Generally no. It introduces node dependency and storage management challenges. PersistentVolumes and PersistentVolumeClaims are preferred for application storage.
+
+**Q14. What is the difference between a Pod and a Deployment?**
+
+A Pod runs containers. A Deployment manages Pods through ReplicaSets and provides scaling, self-healing, and rollout capabilities.
+
+**Q15. What is the difference between ClusterIP, NodePort, and LoadBalancer?**
+
+- ClusterIP: Internal cluster access.
+- NodePort: Exposes the Service through a port on each node.
+- LoadBalancer: Provisions or integrates with an external load balancer when supported.
+
+---
+
+# 13. Lab Cleanup
+
+Delete networking resources:
+
+```bash
+kubectl delete -f service.yaml
+kubectl delete -f deployment.yaml
+kubectl delete -f multi-container-pod.yaml
+```
+
+Delete volume resources:
+
+```bash
+kubectl delete -f emptydir-pod.yaml
+kubectl delete -f hostpath-pod.yaml
+```
+
+Verify:
+
+```bash
+kubectl get pods
+kubectl get svc
+```
+
+---
+
+# Final Trainer Summary
+
+By completing these labs, students should understand:
+
+1. How multiple containers work inside one Pod.
+2. How containers communicate using localhost.
+3. How Deployments manage application Pods.
+4. How Services provide stable network access.
+5. How labels and selectors connect Services to Pods.
+6. How ClusterIP works.
+7. How EmptyDir shares temporary storage.
+8. How HostPath mounts node storage.
+9. How to troubleshoot networking and volume issues.
+10. How to explain Kubernetes networking and storage in interviews.
+
+**Recommended next practical topics:**
+
+- NodePort Service
+- LoadBalancer Service
+- Headless Service
+- Kubernetes DNS
+- PersistentVolume (PV)
+- PersistentVolumeClaim (PVC)
+- StorageClass
+- Dynamic Volume Provisioning
+- StatefulSet with Persistent Storage
+
+**End of Kubernetes Networking and Volumes Training Notes.**
