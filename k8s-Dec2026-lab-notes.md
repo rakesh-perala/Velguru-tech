@@ -8812,3 +8812,1628 @@ By completing these labs, students should understand:
 - StatefulSet with Persistent Storage
 
 **End of Kubernetes Networking and Volumes Training Notes.**
+=============================================================
+# Kubernetes Persistent Storage – Complete Practical Training
+
+## PV | PVC | StorageClass | Static Provisioning | Dynamic Provisioning
+
+**Level:** Intermediate to Advanced  
+**Environment:** Ubuntu WSL + Minikube  
+**Target Audience:** DevOps Engineers / Trainers / Kubernetes Interview Preparation
+
+---
+
+# TABLE OF CONTENTS
+
+1. Kubernetes Storage Introduction
+2. PersistentVolume (PV)
+3. PersistentVolumeClaim (PVC)
+4. StorageClass
+5. Static Provisioning
+6. Mount PVC Inside Pod
+7. Data Persistence Demonstration
+8. Intentional Failure – PVC Pending
+9. Reclaim Policies
+10. Dynamic Provisioning
+11. Dynamic Provisioning Failure
+12. Storage Troubleshooting Scenarios
+13. Important Kubernetes Storage Commands
+14. AWS EBS CSI StorageClass
+15. Interview Questions
+16. Final Lab Cleanup
+
+---
+
+# 1. KUBERNETES STORAGE INTRODUCTION
+
+## Why Do We Need Persistent Storage?
+
+Containers have their own writable filesystem.
+
+If a container is restarted or deleted, data stored only in its writable filesystem may be lost.
+
+Consider a real-time application:
+
+- MySQL stores database records.
+- Jenkins stores jobs and configurations.
+- Prometheus stores monitoring metrics.
+- Grafana stores dashboards.
+
+If a Pod is deleted, these applications must not lose important data.
+
+Kubernetes provides Persistent Storage to solve this problem.
+
+## Three Important Components
+
+| Component | Full Form | Purpose |
+|---|---|---|
+| PV | PersistentVolume | Represents storage available in the cluster |
+| PVC | PersistentVolumeClaim | Requests storage |
+| SC | StorageClass | Defines storage provisioning |
+
+## Kubernetes Storage Architecture
+
+```text
+              Developer
+                  |
+                  |
+                 PVC
+           Storage Request
+                  |
+                  |
+             StorageClass
+                  |
+                  |
+          Storage Provisioner
+                  |
+                  |
+            PersistentVolume
+                  |
+                  |
+             Actual Storage
+                  |
+                  |
+                  Pod
+                  |
+                  |
+               Container
+                  |
+                 /data
+```
+
+---
+
+# 2. PERSISTENTVOLUME (PV)
+
+## What is PersistentVolume?
+
+A PersistentVolume is a storage resource available in a Kubernetes cluster.
+
+It is independent of an individual Pod's lifecycle.
+
+Example:
+
+```text
+PV Name       : devops-static-pv
+Storage       : 2Gi
+Access Mode   : ReadWriteOnce
+Reclaim Policy: Retain
+```
+
+## Important PV Fields
+
+| Field | Explanation |
+|---|---|
+| capacity | Storage capacity |
+| accessModes | Defines supported access mode |
+| storageClassName | Identifies the StorageClass |
+| persistentVolumeReclaimPolicy | Defines what happens after PVC deletion |
+| hostPath | Uses a directory from the Kubernetes node |
+
+---
+
+# 3. PERSISTENTVOLUMECLAIM (PVC)
+
+## What is PVC?
+
+PersistentVolumeClaim is a request for storage made by a developer or application.
+
+Example:
+
+```text
+Developer Request:
+
+Storage: 1Gi
+Access Mode: ReadWriteOnce
+StorageClass: manual-static
+```
+
+Kubernetes searches for a matching PV.
+
+If a suitable PV is available, Kubernetes binds the PVC to that PV.
+
+## PV vs PVC
+
+| PV | PVC |
+|---|---|
+| Represents storage | Requests storage |
+| Created by administrator or provisioner | Created by developer/application |
+| Provides capacity | Requests capacity |
+| Storage resource | Storage claim |
+
+---
+
+# 4. STORAGECLASS
+
+## What is StorageClass?
+
+StorageClass provides a mechanism for dynamically provisioning storage.
+
+Without dynamic provisioning:
+
+1. Administrator creates PV manually.
+2. Developer creates PVC.
+3. Kubernetes binds PVC to PV.
+
+With dynamic provisioning:
+
+1. Administrator configures StorageClass.
+2. Developer creates PVC.
+3. Storage provisioner automatically creates storage.
+4. Kubernetes creates a PV.
+5. PVC becomes Bound.
+
+## Static vs Dynamic Provisioning
+
+| Static Provisioning | Dynamic Provisioning |
+|---|---|
+| PV created manually | PV created automatically |
+| Administrator prepares storage | Provisioner creates storage |
+| PVC binds to an existing PV | PVC triggers provisioning |
+| Manual PV management | Automated provisioning |
+
+---
+
+# 5. HANDS-ON LAB ENVIRONMENT
+
+Check your Minikube cluster.
+
+```bash
+kubectl get nodes
+kubectl get storageclass
+kubectl get pv
+kubectl get pvc -A
+```
+
+Create a separate working directory.
+
+```bash
+mkdir -p ~/kubernetes-storage-labs
+cd ~/kubernetes-storage-labs
+```
+
+IMPORTANT:
+
+Do not modify your existing `demo-pv`, `demo-pvc`, or existing EKS workloads during this lab.
+
+---
+
+# LAB 1: STATIC PROVISIONING
+
+## Step 1: Create PersistentVolume
+
+Create a YAML file.
+
+```bash
+vi static-pv.yaml
+```
+
+### static-pv.yaml
+
+```yaml
+apiVersion: v1
+kind: PersistentVolume
+
+metadata:
+  name: devops-static-pv
+
+spec:
+  capacity:
+    storage: 2Gi
+
+  volumeMode: Filesystem
+
+  accessModes:
+    - ReadWriteOnce
+
+  persistentVolumeReclaimPolicy: Retain
+
+  storageClassName: manual-static
+
+  hostPath:
+    path: /mnt/data/devops-static
+    type: DirectoryOrCreate
+```
+
+### Explanation
+
+**capacity**
+
+```yaml
+capacity:
+  storage: 2Gi
+```
+
+Provides 2 GiB storage capacity.
+
+**accessModes**
+
+```yaml
+accessModes:
+  - ReadWriteOnce
+```
+
+Allows read-write mounting from one node at a time.
+
+**persistentVolumeReclaimPolicy**
+
+```yaml
+persistentVolumeReclaimPolicy: Retain
+```
+
+Preserves the underlying storage when the PVC is deleted.
+
+**storageClassName**
+
+```yaml
+storageClassName: manual-static
+```
+
+Identifies the StorageClass associated with this manually created PV.
+
+**hostPath**
+
+```yaml
+hostPath:
+  path: /mnt/data/devops-static
+  type: DirectoryOrCreate
+```
+
+Uses a directory on the Kubernetes node.
+
+### Create PV
+
+```bash
+kubectl apply -f static-pv.yaml
+```
+
+### Verify PV
+
+```bash
+kubectl get pv
+```
+
+Expected:
+
+```text
+NAME              CAPACITY   ACCESS MODES   RECLAIM POLICY   STATUS
+devops-static-pv  2Gi        RWO            Retain           Available
+```
+
+The PV is now available.
+
+---
+
+## Step 2: Create PersistentVolumeClaim
+
+Create:
+
+```bash
+vi static-pvc.yaml
+```
+
+### static-pvc.yaml
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+
+metadata:
+  name: devops-static-pvc
+
+spec:
+  accessModes:
+    - ReadWriteOnce
+
+  storageClassName: manual-static
+
+  resources:
+    requests:
+      storage: 1Gi
+```
+
+### Explanation
+
+The developer requests 1 GiB of storage.
+
+The PV provides 2 GiB.
+
+Both use the same StorageClass.
+
+Therefore, Kubernetes can bind them.
+
+### Create PVC
+
+```bash
+kubectl apply -f static-pvc.yaml
+```
+
+### Verify PVC
+
+```bash
+kubectl get pvc
+```
+
+### Verify PV
+
+```bash
+kubectl get pv
+```
+
+Expected:
+
+```text
+NAME               CAPACITY   ACCESS MODES   RECLAIM POLICY   STATUS   CLAIM
+devops-static-pv   2Gi        RWO            Retain           Bound    default/devops-static-pvc
+```
+
+PVC:
+
+```text
+NAME               STATUS   VOLUME
+devops-static-pvc  Bound    devops-static-pv
+```
+
+### What Happened?
+
+```text
+        PersistentVolume
+        devops-static-pv
+             2Gi
+               |
+               |
+        Kubernetes Binding
+               |
+               |
+      PersistentVolumeClaim
+        devops-static-pvc
+              1Gi
+               |
+               |
+             Bound
+```
+
+---
+
+# LAB 2: MOUNT PVC INSIDE A POD
+
+## Step 1: Create Application Pod
+
+```bash
+vi storage-pod.yaml
+```
+
+### storage-pod.yaml
+
+```yaml
+apiVersion: v1
+kind: Pod
+
+metadata:
+  name: storage-demo-pod
+
+spec:
+  containers:
+    - name: application
+      image: busybox
+
+      command:
+        - sh
+        - -c
+        - "while true; do sleep 3600; done"
+
+      volumeMounts:
+        - name: application-storage
+          mountPath: /data
+
+  volumes:
+    - name: application-storage
+      persistentVolumeClaim:
+        claimName: devops-static-pvc
+```
+
+### Explanation
+
+`volumeMounts` defines where the volume is mounted inside the container.
+
+```yaml
+mountPath: /data
+```
+
+The application accesses storage through `/data`.
+
+`persistentVolumeClaim` connects the Pod to the PVC.
+
+### Create Pod
+
+```bash
+kubectl apply -f storage-pod.yaml
+```
+
+Verify:
+
+```bash
+kubectl get pods
+kubectl describe pod storage-demo-pod
+kubectl get pvc
+```
+
+---
+
+# LAB 3: DATA PERSISTENCE DEMONSTRATION
+
+This is the most important demonstration.
+
+## Step 1: Write Data
+
+```bash
+kubectl exec storage-demo-pod -- sh -c 'echo "Hello Kubernetes Persistent Storage" > /data/demo.txt'
+```
+
+Read:
+
+```bash
+kubectl exec storage-demo-pod -- cat /data/demo.txt
+```
+
+Expected:
+
+```text
+Hello Kubernetes Persistent Storage
+```
+
+Create another file:
+
+```bash
+kubectl exec storage-demo-pod -- sh -c 'echo "DevOps Production Application Data" > /data/application.log'
+```
+
+Verify:
+
+```bash
+kubectl exec storage-demo-pod -- ls -l /data
+```
+
+## Step 2: Delete Pod
+
+```bash
+kubectl delete pod storage-demo-pod
+```
+
+Check:
+
+```bash
+kubectl get pods
+kubectl get pvc
+kubectl get pv
+```
+
+The Pod is deleted, but the PV and PVC remain.
+
+## Step 3: Recreate Pod
+
+```bash
+kubectl apply -f storage-pod.yaml
+```
+
+Wait:
+
+```bash
+kubectl wait --for=condition=Ready pod/storage-demo-pod --timeout=120s
+```
+
+Read the old data:
+
+```bash
+kubectl exec storage-demo-pod -- cat /data/demo.txt
+```
+
+Expected:
+
+```text
+Hello Kubernetes Persistent Storage
+```
+
+Read the second file:
+
+```bash
+kubectl exec storage-demo-pod -- cat /data/application.log
+```
+
+Expected:
+
+```text
+DevOps Production Application Data
+```
+
+### Trainer Explanation
+
+The Pod was deleted and recreated.
+
+But the data remained.
+
+Why?
+
+Because the data is stored in the PersistentVolume, not in the container's writable filesystem.
+
+---
+
+# LAB 4: INTENTIONAL FAILURE – PVC PENDING
+
+## Real-Time Scenario
+
+A developer requests a StorageClass that does not exist.
+
+Available PV:
+
+```text
+StorageClass: manual-static
+```
+
+Developer requests:
+
+```text
+StorageClass: wrong-storage
+```
+
+Kubernetes cannot find a matching PV or provisioner.
+
+Therefore, the PVC remains Pending.
+
+## Step 1: Create Wrong PVC
+
+```bash
+vi wrong-pvc.yaml
+```
+
+### wrong-pvc.yaml
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+
+metadata:
+  name: wrong-storage-pvc
+
+spec:
+  accessModes:
+    - ReadWriteOnce
+
+  storageClassName: wrong-storage
+
+  resources:
+    requests:
+      storage: 1Gi
+```
+
+Apply:
+
+```bash
+kubectl apply -f wrong-pvc.yaml
+```
+
+## Step 2: Verify PVC
+
+```bash
+kubectl get pvc
+```
+
+Expected:
+
+```text
+NAME               STATUS
+wrong-storage-pvc  Pending
+```
+
+## Step 3: Troubleshoot
+
+```bash
+kubectl describe pvc wrong-storage-pvc
+```
+
+Check the Events section.
+
+Possible message:
+
+```text
+Warning ProvisioningFailed
+
+storageclass.storage.k8s.io "wrong-storage" not found
+```
+
+Exact message depends on the cluster and provisioner.
+
+## Step 4: Root Cause Analysis
+
+Problem:
+
+PVC remains Pending.
+
+Root Cause:
+
+The requested StorageClass does not exist and no matching static PV is available.
+
+Solution:
+
+Use the correct StorageClass.
+
+## Step 5: Fix
+
+Delete incorrect PVC:
+
+```bash
+kubectl delete pvc wrong-storage-pvc
+```
+
+Create:
+
+```bash
+vi fixed-pvc.yaml
+```
+
+### fixed-pvc.yaml
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+
+metadata:
+  name: fixed-storage-pvc
+
+spec:
+  accessModes:
+    - ReadWriteOnce
+
+  storageClassName: manual-static
+
+  resources:
+    requests:
+      storage: 1Gi
+```
+
+Apply:
+
+```bash
+kubectl apply -f fixed-pvc.yaml
+```
+
+Verify:
+
+```bash
+kubectl get pvc
+kubectl get pv
+```
+
+Expected:
+
+```text
+fixed-storage-pvc   Bound
+```
+
+---
+
+# LAB 5: RECLAIM POLICY
+
+## What is Reclaim Policy?
+
+Reclaim policy determines what happens after a PVC is deleted.
+
+### 1. Retain
+
+```yaml
+persistentVolumeReclaimPolicy: Retain
+```
+
+- PV is retained.
+- Underlying storage is preserved.
+- PV usually becomes Released.
+- Administrator must inspect and clean or recover the volume before reuse.
+
+### 2. Delete
+
+```yaml
+persistentVolumeReclaimPolicy: Delete
+```
+
+- PV is deleted.
+- Underlying storage is deleted if supported by the provisioner.
+
+### 3. Recycle
+
+Historically, this cleaned the contents of the volume and made it available again.
+
+Recycle is deprecated and should not be used in modern Kubernetes configurations.
+
+## Retain Practical Demonstration
+
+Check PV:
+
+```bash
+kubectl get pv
+```
+
+Delete PVC:
+
+```bash
+kubectl delete pvc devops-static-pvc
+```
+
+Check PV:
+
+```bash
+kubectl get pv
+```
+
+Expected:
+
+```text
+devops-static-pv   Released
+```
+
+Why Released?
+
+Because the PVC was deleted, but the PV reclaim policy is Retain.
+
+The PV is not automatically available for another claim.
+
+The administrator must inspect the data and prepare the volume for reuse.
+
+---
+
+# LAB 6: STORAGECLASS
+
+## Step 1: Check Existing StorageClass
+
+```bash
+kubectl get storageclass
+```
+
+Your Minikube cluster already has a standard StorageClass.
+
+Inspect:
+
+```bash
+kubectl describe storageclass standard
+```
+
+Get YAML:
+
+```bash
+kubectl get storageclass standard -o yaml
+```
+
+Example:
+
+```text
+NAME                 PROVISIONER
+standard (default)   k8s.io/minikube-hostpath
+```
+
+The exact provisioner depends on your Minikube configuration.
+
+IMPORTANT:
+
+Minikube's hostPath provisioner is useful for learning dynamic provisioning. It is not equivalent to production cloud storage.
+
+---
+
+# LAB 7: DYNAMIC PROVISIONING
+
+## What is Dynamic Provisioning?
+
+Dynamic provisioning automatically creates storage when a PVC requests storage through a StorageClass.
+
+### Architecture
+
+```text
+          Developer
+              |
+              |
+             PVC
+             1Gi
+              |
+              |
+        StorageClass
+           standard
+              |
+              |
+          Provisioner
+              |
+              |
+        Actual Storage
+              |
+              |
+          Automatic PV
+              |
+              |
+           PVC Bound
+```
+
+## Step 1: Create Dynamic PVC
+
+```bash
+vi dynamic-pvc.yaml
+```
+
+### dynamic-pvc.yaml
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+
+metadata:
+  name: dynamic-storage-pvc
+
+spec:
+  accessModes:
+    - ReadWriteOnce
+
+  storageClassName: standard
+
+  resources:
+    requests:
+      storage: 1Gi
+```
+
+Explanation:
+
+The developer requests 1Gi storage using the existing standard StorageClass.
+
+## Step 2: Apply PVC
+
+```bash
+kubectl apply -f dynamic-pvc.yaml
+```
+
+Verify:
+
+```bash
+kubectl get pvc
+```
+
+```bash
+kubectl get pv
+```
+
+Expected:
+
+```text
+PVC:
+dynamic-storage-pvc   Bound
+
+PV:
+pvc-xxxxxxxx-xxxx-xxxx   1Gi   RWO   Delete   Bound
+```
+
+The PV name is automatically generated.
+
+### What Happened Internally?
+
+1. Developer created PVC.
+2. Kubernetes identified the StorageClass.
+3. StorageClass identified the provisioner.
+4. Provisioner created storage.
+5. Kubernetes created PV.
+6. PVC became Bound.
+
+This is Dynamic Provisioning.
+
+---
+
+# LAB 8: MOUNT DYNAMIC STORAGE INSIDE POD
+
+Create:
+
+```bash
+vi dynamic-storage-pod.yaml
+```
+
+### dynamic-storage-pod.yaml
+
+```yaml
+apiVersion: v1
+kind: Pod
+
+metadata:
+  name: dynamic-storage-pod
+
+spec:
+  containers:
+    - name: application
+      image: busybox
+
+      command:
+        - sh
+        - -c
+        - "while true; do sleep 3600; done"
+
+      volumeMounts:
+        - name: application-data
+          mountPath: /app/data
+
+  volumes:
+    - name: application-data
+      persistentVolumeClaim:
+        claimName: dynamic-storage-pvc
+```
+
+Apply:
+
+```bash
+kubectl apply -f dynamic-storage-pod.yaml
+```
+
+Verify:
+
+```bash
+kubectl get pods
+```
+
+Write data:
+
+```bash
+kubectl exec dynamic-storage-pod -- sh -c 'echo "Dynamic Provisioning Successful" > /app/data/test.txt'
+```
+
+Read:
+
+```bash
+kubectl exec dynamic-storage-pod -- cat /app/data/test.txt
+```
+
+Expected:
+
+```text
+Dynamic Provisioning Successful
+```
+
+Delete Pod:
+
+```bash
+kubectl delete pod dynamic-storage-pod
+```
+
+Recreate:
+
+```bash
+kubectl apply -f dynamic-storage-pod.yaml
+```
+
+Read data:
+
+```bash
+kubectl exec dynamic-storage-pod -- cat /app/data/test.txt
+```
+
+Expected:
+
+```text
+Dynamic Provisioning Successful
+```
+
+Data remains because the Pod uses persistent storage.
+
+---
+
+# LAB 9: DYNAMIC PROVISIONING FAILURE
+
+## Scenario
+
+Developer creates a PVC with an incorrect StorageClass.
+
+Create:
+
+```bash
+vi dynamic-wrong-pvc.yaml
+```
+
+### dynamic-wrong-pvc.yaml
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+
+metadata:
+  name: dynamic-wrong-pvc
+
+spec:
+  accessModes:
+    - ReadWriteOnce
+
+  storageClassName: wrong-standard
+
+  resources:
+    requests:
+      storage: 1Gi
+```
+
+Apply:
+
+```bash
+kubectl apply -f dynamic-wrong-pvc.yaml
+```
+
+Verify:
+
+```bash
+kubectl get pvc
+```
+
+Expected:
+
+```text
+dynamic-wrong-pvc   Pending
+```
+
+## Troubleshooting
+
+```bash
+kubectl describe pvc dynamic-wrong-pvc
+```
+
+Check StorageClasses:
+
+```bash
+kubectl get sc
+```
+
+Check events:
+
+```bash
+kubectl get events --sort-by=.metadata.creationTimestamp
+```
+
+### Root Cause
+
+The requested StorageClass does not exist.
+
+### Fix
+
+Delete:
+
+```bash
+kubectl delete pvc dynamic-wrong-pvc
+```
+
+Create:
+
+```bash
+vi dynamic-fixed-pvc.yaml
+```
+
+### dynamic-fixed-pvc.yaml
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+
+metadata:
+  name: dynamic-fixed-pvc
+
+spec:
+  accessModes:
+    - ReadWriteOnce
+
+  storageClassName: standard
+
+  resources:
+    requests:
+      storage: 1Gi
+```
+
+Apply:
+
+```bash
+kubectl apply -f dynamic-fixed-pvc.yaml
+```
+
+Verify:
+
+```bash
+kubectl get pvc
+kubectl get pv
+```
+
+Expected:
+
+```text
+dynamic-fixed-pvc   Bound
+```
+
+---
+
+# LAB 10: ADDITIONAL STORAGE TROUBLESHOOTING
+
+## Scenario 1: PVC Pending Due to Insufficient Capacity
+
+PV capacity:
+
+```text
+2Gi
+```
+
+PVC request:
+
+```text
+10Gi
+```
+
+The 2Gi PV cannot satisfy the 10Gi request.
+
+Troubleshoot:
+
+```bash
+kubectl describe pvc <pvc-name>
+```
+
+Fix:
+
+Create a sufficiently large PV or request a smaller storage size.
+
+## Scenario 2: Access Mode Mismatch
+
+PV:
+
+```yaml
+accessModes:
+  - ReadWriteOnce
+```
+
+PVC:
+
+```yaml
+accessModes:
+  - ReadWriteMany
+```
+
+The PV cannot satisfy the PVC request.
+
+Fix:
+
+Use a compatible PV or storage backend.
+
+## Scenario 3: PVC Bound But Pod Pending
+
+Check:
+
+```bash
+kubectl describe pod <pod-name>
+```
+
+Possible reasons:
+
+- Volume attachment problems.
+- Node scheduling constraints.
+- Storage topology mismatch.
+- Volume mount errors.
+- Permission issues.
+
+Check events:
+
+```bash
+kubectl get events --sort-by=.metadata.creationTimestamp
+```
+
+For CSI-backed volumes, check CSI controller and node plugin logs.
+
+## Scenario 4: Read-Only Filesystem
+
+Check:
+
+```yaml
+volumeMounts:
+  - name: storage
+    mountPath: /data
+    readOnly: true
+```
+
+The mount is read-only.
+
+Remove `readOnly: true` if write access is required and supported.
+
+---
+
+# 11. IMPORTANT KUBERNETES STORAGE COMMANDS
+
+## PV Commands
+
+```bash
+kubectl get pv
+kubectl describe pv <pv-name>
+kubectl get pv <pv-name> -o yaml
+```
+
+## PVC Commands
+
+```bash
+kubectl get pvc
+kubectl get pvc -A
+kubectl describe pvc <pvc-name>
+kubectl get pvc <pvc-name> -o yaml
+```
+
+## StorageClass Commands
+
+```bash
+kubectl get sc
+kubectl describe sc <storageclass-name>
+kubectl get sc <storageclass-name> -o yaml
+```
+
+## Pod Volume Commands
+
+```bash
+kubectl get pods -o wide
+kubectl describe pod <pod-name>
+kubectl get pod <pod-name> -o yaml
+```
+
+## Event Commands
+
+```bash
+kubectl get events --sort-by=.metadata.creationTimestamp
+```
+
+---
+
+# 12. IMPORTANT PRODUCTION CONCEPTS
+
+## Access Modes
+
+| Access Mode | Meaning |
+|---|---|
+| ReadWriteOnce | Read-write mounting from one node at a time |
+| ReadOnlyMany | Read-only mounting from multiple nodes |
+| ReadWriteMany | Read-write mounting from multiple nodes |
+| ReadWriteOncePod | Read-write mounting by one Pod |
+
+Important:
+
+Access mode support depends on the storage backend and volume driver.
+
+ReadWriteOnce does not necessarily mean only one Pod can use the volume. Multiple Pods on the same node can potentially mount it.
+
+## Volume Expansion
+
+Some StorageClasses support volume expansion.
+
+Check:
+
+```bash
+kubectl get sc standard -o yaml
+```
+
+Look for:
+
+```yaml
+allowVolumeExpansion: true
+```
+
+If supported, increase PVC storage:
+
+```bash
+kubectl patch pvc dynamic-storage-pvc -p '{"spec":{"resources":{"requests":{"storage":"2Gi"}}}}'
+```
+
+Verify:
+
+```bash
+kubectl get pvc
+```
+
+Important:
+
+- StorageClass must support expansion.
+- Storage driver must support expansion.
+- Filesystem expansion may need additional steps.
+- Shrinking PVC capacity is generally not supported.
+
+## Default StorageClass
+
+Check:
+
+```bash
+kubectl get sc
+```
+
+The default StorageClass is marked:
+
+```text
+(default)
+```
+
+If a PVC omits `storageClassName`, Kubernetes can use the default StorageClass.
+
+Important distinction:
+
+```yaml
+storageClassName: ""
+```
+
+Explicitly requests no StorageClass. It is not the same as omitting the field.
+
+## Stateful Applications
+
+Persistent storage is important for:
+
+- MySQL
+- PostgreSQL
+- MongoDB
+- Jenkins
+- Prometheus
+- Grafana
+
+For example, Jenkins requires persistent storage for:
+
+- Jobs
+- Plugins
+- Credentials
+- Configuration
+- Build history
+
+---
+
+# 13. AWS EKS – EBS CSI STORAGECLASS
+
+In AWS EKS, AWS EBS CSI is commonly used for persistent block storage.
+
+### Architecture
+
+```text
+              Developer
+                  |
+                  |
+                 PVC
+                 20Gi
+                  |
+                  |
+             StorageClass
+                 gp3
+                  |
+                  |
+             AWS EBS CSI
+                Driver
+                  |
+                  |
+                AWS EBS
+                 Volume
+                  |
+                  |
+            PersistentVolume
+                  |
+                  |
+                 Pod
+```
+
+### Example AWS EBS StorageClass
+
+```yaml
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+
+metadata:
+  name: ebs-gp3
+
+provisioner: ebs.csi.aws.com
+
+volumeBindingMode: WaitForFirstConsumer
+
+allowVolumeExpansion: true
+
+parameters:
+  type: gp3
+  encrypted: "true"
+
+reclaimPolicy: Delete
+```
+
+### Explanation
+
+`provisioner` identifies the EBS CSI driver.
+
+`type: gp3` requests AWS gp3 block storage.
+
+`encrypted: "true"` requests encrypted storage.
+
+`WaitForFirstConsumer` delays provisioning until a consuming Pod is scheduled, helping select compatible topology.
+
+### Important Production Requirements
+
+1. Install AWS EBS CSI driver.
+2. Configure IAM permissions.
+3. Verify CSI controller and node components.
+4. Ensure EKS nodes and EBS volume have compatible Availability Zones.
+5. Create a PVC referencing the ebs-gp3 StorageClass.
+
+IMPORTANT:
+
+This is an AWS EKS configuration, not a Minikube configuration.
+
+EBS is block storage generally attached to one EC2 node at a time.
+
+For shared multi-node read-write file storage, consider Amazon EFS with its CSI driver.
+
+---
+
+# 14. INTERVIEW QUESTIONS AND ANSWERS
+
+**Q1. What is PersistentVolume?**
+
+PV is a Kubernetes storage resource that represents storage available to applications.
+
+**Q2. What is PersistentVolumeClaim?**
+
+PVC is a request for storage made by a developer or application.
+
+**Q3. What is StorageClass?**
+
+StorageClass defines storage provisioning behavior and connects PVC requests to a storage provisioner.
+
+**Q4. Difference between PV and PVC?**
+
+PV represents available storage. PVC requests storage.
+
+**Q5. What is static provisioning?**
+
+An administrator manually creates PVs before developers request storage.
+
+**Q6. What is dynamic provisioning?**
+
+A provisioner automatically creates storage based on PVC requests through a StorageClass.
+
+**Q7. What happens if we delete a Pod?**
+
+The Pod is deleted, but data remains in its persistent volume as long as the underlying storage is retained.
+
+**Q8. What happens if we delete a PVC?**
+
+The result depends on the PV reclaim policy.
+
+**Q9. Difference between Retain and Delete?**
+
+Retain preserves underlying storage for manual recovery or cleanup. Delete removes the PV and, when supported, its underlying storage.
+
+**Q10. Why does PVC remain Pending?**
+
+Possible reasons:
+
+- Wrong StorageClass.
+- Insufficient PV capacity.
+- Access mode mismatch.
+- No matching PV.
+- Provisioner failure.
+- Storage backend problems.
+
+**Q11. Can multiple Pods use the same PVC?**
+
+Yes, depending on access modes, storage backend, topology and volume driver capabilities.
+
+**Q12. What is ReadWriteOnce?**
+
+Allows read-write mounting from one node at a time. It does not strictly mean one Pod.
+
+**Q13. What is ReadWriteMany?**
+
+Allows read-write mounting from multiple nodes when supported by the storage backend.
+
+**Q14. What is volumeBindingMode?**
+
+Controls when PV binding and dynamic provisioning happen.
+
+Common values:
+
+- Immediate
+- WaitForFirstConsumer
+
+**Q15. Why use WaitForFirstConsumer?**
+
+It delays provisioning or binding until the consuming Pod is scheduled. This helps select storage compatible with the Pod's topology requirements.
+
+**Q16. How do you troubleshoot PVC Pending?**
+
+I check kubectl describe pvc, StorageClass configuration, PV capacity, access modes, events and provisioner logs.
+
+**Q17. How do you increase PVC storage?**
+
+If supported by the StorageClass and storage driver, update the PVC storage request to a larger capacity.
+
+**Q18. Which storage solution is used in AWS EKS?**
+
+AWS EBS with the EBS CSI driver is commonly used for block storage. Amazon EFS can provide shared file storage.
+
+**Q19. Difference between EmptyDir and PersistentVolume?**
+
+EmptyDir is temporary Pod-associated storage. PersistentVolume provides storage that can survive Pod deletion and recreation.
+
+---
+
+# 15. FINAL LAB CLEANUP
+
+Delete Pods:
+
+```bash
+kubectl delete -f storage-pod.yaml
+kubectl delete -f dynamic-storage-pod.yaml
+```
+
+Delete PVCs:
+
+```bash
+kubectl delete -f fixed-pvc.yaml
+kubectl delete -f dynamic-fixed-pvc.yaml
+kubectl delete -f dynamic-pvc.yaml
+```
+
+Delete static PV:
+
+```bash
+kubectl delete -f static-pv.yaml
+```
+
+Verify:
+
+```bash
+kubectl get pods
+kubectl get pvc
+kubectl get pv
+```
+
+IMPORTANT:
+
+- The static PV uses Retain. Its underlying data may remain on the Minikube node.
+- Dynamic storage may be deleted according to its reclaim policy.
+- Do not delete existing demo-pv or demo-pvc.
+- Do not delete existing StorageClasses.
+- Inspect Released PVs and retained data before cleaning up.
+
+---
+
+# 16. FINAL TRAINER SUMMARY
+
+After completing this training, students should understand:
+
+1. PersistentVolume.
+2. PersistentVolumeClaim.
+3. StorageClass.
+4. Static Provisioning.
+5. Dynamic Provisioning.
+6. PVC and PV binding.
+7. Mounting PVC inside Pods.
+8. Data persistence after Pod deletion.
+9. Reclaim policies.
+10. PVC Pending troubleshooting.
+11. Storage provisioner troubleshooting.
+12. AWS EBS CSI fundamentals.
+
+## NEXT ADVANCED PRACTICAL TOPICS
+
+1. StatefulSet with PersistentVolumeClaim.
+2. MySQL Deployment with Persistent Storage.
+3. PostgreSQL StatefulSet with PVC.
+4. EBS CSI Driver on AWS EKS.
+5. EFS CSI Driver on AWS EKS.
+6. Volume Expansion.
+7. Volume Snapshot and Restore.
+8. Backup and Disaster Recovery.
+
+**END OF KUBERNETES PERSISTENT STORAGE TRAINING NOTES.**
